@@ -2,7 +2,7 @@
 
 ## 1. Role of Intelligence
 
-R oktan Intelligence is a contextual assistant for creator workflows. It should understand authorized workspace context, help plan work, and operate permitted tools with transparent control.
+Roktan Intelligence is a contextual assistant for creator workflows. It should understand authorized workspace context, help plan work, and operate permitted tools with transparent control.
 
 It is not the source of truth for workspace state. The domain services and external integrations remain authoritative.
 
