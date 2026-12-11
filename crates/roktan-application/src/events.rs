@@ -1,5 +1,6 @@
 use crate::workspace::WorkspaceRepositoryError;
 use roktan_events::{EventEnvelope, EventRouter, EventRouterError};
+use thiserror::Error;
 
 /// Durable event journal port. Implementations must preserve sequence ordering.
 pub trait EventJournal: Send + Sync {
