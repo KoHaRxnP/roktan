@@ -250,7 +250,7 @@ pub enum SqliteStoreError {
 #[cfg(test)]
 mod tests {
     use super::SqliteStore;
-    use roktan_application::{CreateWorkspace, EventJournal, WorkspaceRepository};
+    use roktan_application::{CreateWorkspace, EventJournal, IngestEvent, WorkspaceRepository};
     use roktan_core::Id;
     use roktan_domain::Workspace;
     use roktan_events::EventEnvelope;
