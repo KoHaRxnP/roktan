@@ -10,3 +10,4 @@ roktan-core = { path = "../roktan-core" }
 roktan-domain = { path = "../roktan-domain" }
 roktan-application = { path = "../roktan-application" }
 rusqlite.workspace = true
+thiserror.workspace = true

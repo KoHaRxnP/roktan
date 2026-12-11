@@ -10,6 +10,23 @@ pub trait WorkspaceRepository: Send + Sync {
     fn list(&self) -> Result<Vec<Workspace>, WorkspaceRepositoryError>;
 }
 
+impl<T> WorkspaceRepository for &T
+where
+    T: WorkspaceRepository + ?Sized,
+{
+    fn insert(&self, workspace: &Workspace) -> Result<(), WorkspaceRepositoryError> {
+        (**self).insert(workspace)
+    }
+
+    fn get(&self, id: Id) -> Result<Option<Workspace>, WorkspaceRepositoryError> {
+        (**self).get(id)
+    }
+
+    fn list(&self) -> Result<Vec<Workspace>, WorkspaceRepositoryError> {
+        (**self).list()
+    }
+}
+
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
 #[error("{message}")]
 pub struct WorkspaceRepositoryError {
