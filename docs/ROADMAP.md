@@ -136,7 +136,7 @@ Every release must consider:
 
 ## 3. MVP definition
 
-MVP is reached when Phase 1 acceptance criteria are met and a creator can reliably use R oktan as a local companion to an existing OBS-based workflow. The MVP does not require AI, a marketplace, a native video editor, or all platform clients.
+MVP is reached when Phase 1 acceptance criteria are met and a creator can reliably use Roktan as a local companion to an existing OBS-based workflow. The MVP does not require AI, a marketplace, a native video editor, or all platform clients.
 
 ## 4. Prioritization rule
 
