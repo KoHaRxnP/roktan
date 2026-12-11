@@ -49,10 +49,7 @@ where
         Self { journal, router }
     }
 
-    pub fn execute(
-        &self,
-        event: &EventEnvelope,
-    ) -> Result<IngestEventResult, IngestEventError> {
+    pub fn execute(&self, event: &EventEnvelope) -> Result<IngestEventResult, IngestEventError> {
         let sequence = self.journal.append(event)?;
         let notified_subscribers = self.router.publish(event)?;
         Ok(IngestEventResult {

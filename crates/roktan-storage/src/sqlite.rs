@@ -367,7 +367,10 @@ mod tests {
 
         assert_eq!(result.notified_subscribers(), 1);
         assert_eq!(receiver.recv().unwrap(), event);
-        assert_eq!(store.read_after(0, 10).unwrap()[0].sequence(), result.sequence());
+        assert_eq!(
+            store.read_after(0, 10).unwrap()[0].sequence(),
+            result.sequence()
+        );
     }
 
     #[test]
