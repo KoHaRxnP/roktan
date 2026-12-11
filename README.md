@@ -11,6 +11,7 @@ Roktan is an extensible creator platform designed around reliable local operatio
 - SQLite-backed workspace repository.
 - Normalized event envelope with schema version and source metadata.
 - SQLite event journal with monotonic sequence numbers and checkpoint reads.
+- In-process event router with best-effort fan-out after durable ingestion.
 - Unit and integration tests for domain validation, persistence, and journal ordering.
 
 ## Development

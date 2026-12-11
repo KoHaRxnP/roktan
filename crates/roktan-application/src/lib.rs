@@ -3,7 +3,9 @@
 mod events;
 mod workspace;
 
-pub use events::{EventJournal, EventJournalEntry};
+pub use events::{
+    EventJournal, EventJournalEntry, IngestEvent, IngestEventError, IngestEventResult,
+};
 pub use workspace::{
     CreateWorkspace, CreateWorkspaceError, WorkspaceRepository, WorkspaceRepositoryError,
 };

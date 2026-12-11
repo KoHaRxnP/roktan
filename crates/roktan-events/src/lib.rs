@@ -1,8 +1,9 @@
-//! Stable event contracts shared by core modules and integration adapters.
+//! Stable event contracts and in-process routing shared by Roktan modules.
 
 use roktan_core::Id;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::{mpsc, Arc, Mutex};
 use thiserror::Error;
 
 /// A normalized event accepted by the Roktan event ingress.
@@ -91,6 +92,61 @@ impl EventEnvelope {
     }
 }
 
+/// Best-effort in-process fan-out. The journal remains the durable source of truth.
+#[derive(Clone, Default)]
+pub struct EventRouter {
+    subscribers: Arc<Mutex<Vec<mpsc::Sender<EventEnvelope>>>>,
+}
+
+impl EventRouter {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers a subscriber for future events and returns its receiving end.
+    pub fn subscribe(&self) -> Result<mpsc::Receiver<EventEnvelope>, EventRouterError> {
+        let (sender, receiver) = mpsc::channel();
+        self.subscribers
+            .lock()
+            .map_err(|_| EventRouterError::LockPoisoned)?
+            .push(sender);
+        Ok(receiver)
+    }
+
+    /// Sends an event to active subscribers and removes disconnected consumers.
+    pub fn publish(&self, event: &EventEnvelope) -> Result<usize, EventRouterError> {
+        let mut subscribers = self
+            .subscribers
+            .lock()
+            .map_err(|_| EventRouterError::LockPoisoned)?;
+        let mut delivered = 0;
+
+        subscribers.retain(|subscriber| match subscriber.send(event.clone()) {
+            Ok(()) => {
+                delivered += 1;
+                true
+            }
+            Err(_) => false,
+        });
+
+        Ok(delivered)
+    }
+
+    pub fn subscriber_count(&self) -> Result<usize, EventRouterError> {
+        self.subscribers
+            .lock()
+            .map(|subscribers| subscribers.len())
+            .map_err(|_| EventRouterError::LockPoisoned)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
+pub enum EventRouterError {
+    #[error("event router subscriber lock was poisoned")]
+    LockPoisoned,
+}
+
 #[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
 pub enum EventValidationError {
     #[error("event type must contain between 1 and 200 bytes")]
@@ -105,7 +161,7 @@ pub enum EventValidationError {
 
 #[cfg(test)]
 mod tests {
-    use super::{EventEnvelope, EventValidationError};
+    use super::{EventEnvelope, EventRouter, EventValidationError};
     use roktan_core::Id;
     use serde_json::json;
 
@@ -155,5 +211,27 @@ mod tests {
             .unwrap_err(),
             EventValidationError::InvalidEventType
         );
+    }
+
+    #[test]
+    fn fans_out_events_to_all_subscribers() {
+        let router = EventRouter::new();
+        let first = router.subscribe().unwrap();
+        let second = router.subscribe().unwrap();
+        let event = event();
+
+        assert_eq!(router.publish(&event).unwrap(), 2);
+        assert_eq!(first.recv().unwrap(), event);
+        assert_eq!(second.recv().unwrap(), event);
+    }
+
+    #[test]
+    fn removes_disconnected_subscribers() {
+        let router = EventRouter::new();
+        let receiver = router.subscribe().unwrap();
+        drop(receiver);
+
+        assert_eq!(router.publish(&event()).unwrap(), 0);
+        assert_eq!(router.subscriber_count().unwrap(), 0);
     }
 }

@@ -138,7 +138,7 @@ sequenceDiagram
   Core-->>Flow: Result
 ```
 
-The event journal is the durable record. UI updates and automation notifications are derived consumers and must be recoverable from journal checkpoints where required.
+The event journal is the durable record. The current Rust foundation provides a SQLite-backed journal with monotonically increasing insertion sequences and checkpoint reads, plus an in-process best-effort fan-out router. Event ingestion persists before notifying subscribers. A process crash between persistence and notification can therefore be recovered by replaying from a journal checkpoint. The in-process router is not a distributed delivery mechanism and does not claim exactly-once processing.
 
 ## 6. Failure isolation
 

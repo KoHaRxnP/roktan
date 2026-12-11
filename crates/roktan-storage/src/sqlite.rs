@@ -345,6 +345,32 @@ mod tests {
     }
 
     #[test]
+    fn ingests_event_durably_before_notifying_subscribers() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        store.insert(&workspace).unwrap();
+        let router = roktan_events::EventRouter::new();
+        let receiver = router.subscribe().unwrap();
+        let use_case = IngestEvent::new(&store, router);
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            20,
+            "obs",
+            json!({"scene": "Starting"}),
+        )
+        .unwrap();
+
+        let result = use_case.execute(&event).unwrap();
+
+        assert_eq!(result.notified_subscribers(), 1);
+        assert_eq!(receiver.recv().unwrap(), event);
+        assert_eq!(store.read_after(0, 10).unwrap()[0].sequence(), result.sequence());
+    }
+
+    #[test]
     fn rejects_event_for_unknown_workspace() {
         let store = SqliteStore::in_memory().unwrap();
         let event = EventEnvelope::new(

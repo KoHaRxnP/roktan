@@ -31,7 +31,8 @@ Deliverables:
 - Integration registry and lifecycle.
 - OBS connection and health status.
 - Stream status and scene listing/control where supported.
-- Event journal and session timeline.
+- SQLite event journal with ordered checkpoint reads.
+- In-process event fan-out after durable ingestion.
 - Diagnostics and structured error handling.
 
 Acceptance:
