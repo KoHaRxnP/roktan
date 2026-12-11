@@ -2,7 +2,7 @@
 
 ## 1. Delivery strategy
 
-Build a reliable vertical slice before expanding breadth. Each phase should produce a demonstrable, testable product increment. Dates are intentionally omitted until scope, team capacity, and prototype results are known.
+Build a reliable vertical slice before expanding breadth. Dates are intentionally omitted until scope, team capacity, and prototype results are known.
 
 ## Phase 0 — Specification and technical validation
 
@@ -28,7 +28,8 @@ Deliverables:
 - Workspace creation and local persistence.
 - Desktop navigation and settings.
 - Core command/query boundary.
-- Integration registry and lifecycle.
+- Integration adapter contracts and capability identifiers.
+- Integration registry, lifecycle supervision, and health reporting.
 - OBS connection and health status.
 - Stream status and scene listing/control where supported.
 - SQLite event journal with ordered checkpoint reads.
