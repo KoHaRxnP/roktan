@@ -1,0 +1,121 @@
+# Event System and Automation
+
+## 1. Purpose
+
+The event system connects modules and integrations without coupling their internal implementations. It supports live status updates, durable history, analytics, automation, and contextual intelligence.
+
+## 2. Event envelope
+
+Every normalized event should carry a common envelope:
+
+```ts
+interface EventEnvelope<TPayload = unknown> {
+  id: string;
+  type: string;
+  schemaVersion: number;
+  occurredAt: string;
+  receivedAt: string;
+  workspaceId: string;
+  source: {
+    kind: "core" | "integration" | "plugin" | "user";
+    id: string;
+    provider?: string;
+  };
+  correlationId?: string;
+  causationId?: string;
+  sessionId?: string;
+  payload: TPayload;
+  privacyClass: "public" | "workspace" | "private";
+}
+```
+
+Payload schemas are event-specific and versioned. Consumers must reject unsupported schema versions safely.
+
+## 3. Event categories
+
+Examples:
+- Stream lifecycle: `stream.started`, `stream.ended`, `stream.state_changed`.
+- Scene operations: `scene.changed`, `scene.switch_requested`.
+- Chat: `chat.message_received`, `chat.moderation_signal`.
+- Recording: `recording.started`, `recording.completed`.
+- Content: `highlight.suggested`, `clip.created`, `asset.imported`.
+- Workspace: `workspace.member_changed`, `project.updated`.
+- Automation: `automation.started`, `automation.action_completed`, `automation.failed`.
+
+Event names are stable contracts. Provider-specific raw events may be retained as adapter diagnostics where permitted, but should not leak provider-specific assumptions into every consumer.
+
+## 4. Delivery semantics
+
+Do not promise global exactly-once delivery. A practical design is:
+- Durable acceptance into a local event journal.
+- At-least-once delivery to recoverable consumers where required.
+- Stable event IDs and idempotent handlers.
+- Consumer checkpoints.
+- Bounded retry with backoff.
+- Dead-letter or quarantine handling for repeatedly failing events.
+- Explicit ordering scope, normally per source or session rather than global.
+
+UI notifications may be best-effort and reconstructed from durable state. Critical state transitions must not rely only on transient UI messages.
+
+## 5. Command versus event
+
+A command requests an operation; an event records something that happened.
+
+Examples:
+- Command: `scene.switch` with target scene.
+- Event: `scene.changed` with the resulting active scene.
+- Command: `recording.start`.
+- Event: `recording.started`.
+
+A successful command acknowledgement does not necessarily mean the external system completed the operation. Where possible, wait for and correlate the resulting state event.
+
+## 6. Automation model
+
+An automation consists of:
+- Trigger: event, schedule, or manual invocation.
+- Conditions: predicates over authorized event/context data.
+- Actions: declared operations with schemas and required capabilities.
+- Policy: permissions, confirmation, rate limits, and resource budget.
+- Execution history: inputs, outcomes, errors, and timing.
+
+```mermaid
+flowchart LR
+  T["Trigger"] --> C["Conditions"]
+  C -->|match| P["Policy & Permission Check"]
+  C -->|no match| S["Skip + Record"]
+  P -->|allowed| A["Action Execution"]
+  P -->|confirmation required| H["Human Approval"]
+  H -->|approved| A
+  H -->|denied| S
+  A --> V["Verify Result"]
+  V --> R["Record Outcome"]
+```
+
+## 7. Safety and reliability controls
+
+- Every action declares its side-effect category.
+- High-impact actions require confirmation.
+- Each execution has a maximum duration and action count.
+- Re-entrant loops and event storms are bounded.
+- Retries require idempotency or an explicit duplicate-risk policy.
+- Users can pause all automations immediately.
+- Dry-run mode is available for supported actions.
+- Secrets are referenced through a credential broker, not copied into workflow payloads.
+- Execution logs redact sensitive values.
+
+## 8. Scheduling
+
+Scheduled workflows must define timezone behavior, daylight-saving handling, missed-run policy, and duplicate prevention. A local-only schedule runs only while the desktop runtime is available unless a cloud scheduler is explicitly configured.
+
+## 9. Observability
+
+Each execution records:
+- Automation and version.
+- Trigger event ID or schedule occurrence.
+- Start/end timestamps.
+- Action sequence and outcomes.
+- Retry count.
+- Permission and confirmation decisions.
+- Safe diagnostic details.
+
+Logs must not include full private chat content or credentials by default.
