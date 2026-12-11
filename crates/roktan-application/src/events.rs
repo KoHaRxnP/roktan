@@ -1,5 +1,5 @@
+use crate::workspace::WorkspaceRepositoryError;
 use roktan_events::EventEnvelope;
-use thiserror::Error;
 
 /// Durable event journal port. Implementations must preserve sequence ordering.
 pub trait EventJournal: Send + Sync {
@@ -31,20 +31,5 @@ impl EventJournalEntry {
     #[must_use]
     pub fn event(&self) -> &EventEnvelope {
         &self.event
-    }
-}
-
-#[derive(Clone, Debug, Eq, Error, PartialEq)]
-#[error("{message}")]
-pub struct WorkspaceRepositoryError {
-    message: String,
-}
-
-impl WorkspaceRepositoryError {
-    #[must_use]
-    pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
     }
 }

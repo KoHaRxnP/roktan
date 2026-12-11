@@ -1,4 +1,5 @@
 use roktan_core::Id;
+use thiserror::Error;
 use roktan_domain::{Workspace, WorkspaceError};
 use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
@@ -62,4 +63,19 @@ pub enum CreateWorkspaceError {
     Repository(#[from] WorkspaceRepositoryError),
     #[error("system clock is before the Unix epoch or timestamp overflowed")]
     Clock,
+}
+
+#[derive(Clone, Debug, Eq, Error, PartialEq)]
+#[error("{message}")]
+pub struct WorkspaceRepositoryError {
+    message: String,
+}
+
+impl WorkspaceRepositoryError {
+    #[must_use]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
 }
