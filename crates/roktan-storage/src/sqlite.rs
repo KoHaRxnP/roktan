@@ -82,8 +82,8 @@ impl WorkspaceRepository for SqliteStore {
             .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
 
         row.map(|(id, name, created_at)| {
-            let id = Id::parse(&id)
-                .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+            let id =
+                Id::parse(&id).map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
             Workspace::new(id, name, created_at)
                 .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))
         })
@@ -115,8 +115,8 @@ impl WorkspaceRepository for SqliteStore {
         rows.map(|row| {
             let (id, name, created_at) =
                 row.map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
-            let id = Id::parse(&id)
-                .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+            let id =
+                Id::parse(&id).map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
             Workspace::new(id, name, created_at)
                 .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))
         })
