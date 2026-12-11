@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/roktan-core",
     "crates/roktan-domain",
+    "crates/roktan-events",
     "crates/roktan-application",
     "crates/roktan-storage",
 ]
@@ -14,6 +15,7 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 thiserror = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 rusqlite = { version = "0.32", features = ["bundled"] }

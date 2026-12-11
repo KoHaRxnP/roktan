@@ -1,6 +1,9 @@
-use roktan_application::{WorkspaceRepository, WorkspaceRepositoryError};
+use roktan_application::{
+    EventJournal, EventJournalEntry, WorkspaceRepository, WorkspaceRepositoryError,
+};
 use roktan_core::Id;
 use roktan_domain::Workspace;
+use roktan_events::EventEnvelope;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 use std::sync::Mutex;
@@ -12,6 +15,20 @@ CREATE TABLE IF NOT EXISTS workspaces (
     created_at_unix_ms INTEGER NOT NULL CHECK(created_at_unix_ms >= 0),
     updated_at_unix_ms INTEGER NOT NULL CHECK(updated_at_unix_ms >= 0)
 );
+
+CREATE TABLE IF NOT EXISTS event_journal (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    event_type TEXT NOT NULL,
+    schema_version INTEGER NOT NULL CHECK(schema_version > 0),
+    occurred_at_unix_ms INTEGER NOT NULL CHECK(occurred_at_unix_ms >= 0),
+    source TEXT NOT NULL,
+    payload_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_event_journal_workspace_sequence
+    ON event_journal(workspace_id, sequence);
 ";
 
 /// A SQLite-backed local store. A mutex serializes access to its connection.
@@ -124,6 +141,96 @@ impl WorkspaceRepository for SqliteStore {
     }
 }
 
+impl EventJournal for SqliteStore {
+    fn append(&self, event: &EventEnvelope) -> Result<i64, WorkspaceRepositoryError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| WorkspaceRepositoryError::new("SQLite connection lock poisoned"))?;
+        let payload = serde_json::to_string(event.payload())
+            .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+
+        connection
+            .execute(
+                "INSERT INTO event_journal
+                 (id, workspace_id, event_type, schema_version, occurred_at_unix_ms, source, payload_json)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    event.id().to_string(),
+                    event.workspace_id().to_string(),
+                    event.event_type(),
+                    event.schema_version(),
+                    event.occurred_at_unix_ms(),
+                    event.source(),
+                    payload,
+                ],
+            )
+            .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+
+        Ok(connection.last_insert_rowid())
+    }
+
+    fn read_after(
+        &self,
+        sequence: i64,
+        limit: usize,
+    ) -> Result<Vec<EventJournalEntry>, WorkspaceRepositoryError> {
+        if sequence < 0 {
+            return Err(WorkspaceRepositoryError::new("event sequence must not be negative"));
+        }
+        if limit == 0 || limit > 1_000 {
+            return Err(WorkspaceRepositoryError::new("event read limit must be between 1 and 1000"));
+        }
+
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| WorkspaceRepositoryError::new("SQLite connection lock poisoned"))?;
+        let mut statement = connection
+            .prepare(
+                "SELECT sequence, id, workspace_id, event_type, schema_version,
+                        occurred_at_unix_ms, source, payload_json
+                 FROM event_journal
+                 WHERE sequence > ?1
+                 ORDER BY sequence ASC
+                 LIMIT ?2",
+            )
+            .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+
+        let rows = statement
+            .query_map(params![sequence, limit as i64], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, u16>(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
+                ))
+            })
+            .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+
+        rows.map(|row| {
+            let (sequence, id, workspace_id, event_type, version, occurred_at, source, payload) =
+                row.map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+            let id = Id::parse(&id)
+                .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+            let workspace_id = Id::parse(&workspace_id)
+                .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+            let payload = serde_json::from_str(&payload)
+                .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+            let event = EventEnvelope::new(
+                id, workspace_id, event_type, version, occurred_at, source, payload,
+            )
+            .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+            Ok(EventJournalEntry::new(sequence, event))
+        })
+        .collect()
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SqliteStoreError {
     #[error("SQLite error: {0}")]
@@ -133,9 +240,13 @@ pub enum SqliteStoreError {
 #[cfg(test)]
 mod tests {
     use super::SqliteStore;
-    use roktan_application::{CreateWorkspace, WorkspaceRepository};
+    use roktan_application::{
+        CreateWorkspace, EventJournal, WorkspaceRepository,
+    };
     use roktan_core::Id;
     use roktan_domain::Workspace;
+    use roktan_events::EventEnvelope;
+    use serde_json::json;
 
     #[test]
     fn persists_workspace_through_application_use_case() {
@@ -165,5 +276,55 @@ mod tests {
     fn returns_none_for_unknown_workspace() {
         let store = SqliteStore::in_memory().unwrap();
         assert!(store.get(Id::new()).unwrap().is_none());
+    }
+
+    #[test]
+    fn appends_and_reads_events_in_sequence_order() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        store.insert(&workspace).unwrap();
+
+        let first = EventEnvelope::new(
+            Id::new(), workspace.id(), "stream.started", 1, 20, "obs",
+            json!({"scene": "Starting"}),
+        ).unwrap();
+        let second = EventEnvelope::new(
+            Id::new(), workspace.id(), "stream.ended", 1, 30, "obs",
+            json!({"reason": "stopped"}),
+        ).unwrap();
+
+        let first_sequence = store.append(&first).unwrap();
+        let second_sequence = store.append(&second).unwrap();
+        assert!(second_sequence > first_sequence);
+
+        let entries = store.read_after(0, 10).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].event(), &first);
+        assert_eq!(entries[1].event(), &second);
+        assert!(entries[0].sequence() < entries[1].sequence());
+    }
+
+    #[test]
+    fn reads_events_after_a_checkpoint() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        store.insert(&workspace).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(), workspace.id(), "chat.message", 1, 20, "platform",
+            json!({"text": "hello"}),
+        ).unwrap();
+        let sequence = store.append(&event).unwrap();
+
+        assert!(store.read_after(sequence, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejects_event_for_unknown_workspace() {
+        let store = SqliteStore::in_memory().unwrap();
+        let event = EventEnvelope::new(
+            Id::new(), Id::new(), "stream.started", 1, 20, "obs", json!({}),
+        ).unwrap();
+
+        assert!(store.append(&event).is_err());
     }
 }

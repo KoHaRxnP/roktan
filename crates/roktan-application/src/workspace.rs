@@ -27,21 +27,6 @@ where
     }
 }
 
-#[derive(Clone, Debug, Eq, Error, PartialEq)]
-#[error("{message}")]
-pub struct WorkspaceRepositoryError {
-    message: String,
-}
-
-impl WorkspaceRepositoryError {
-    #[must_use]
-    pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-        }
-    }
-}
-
 pub struct CreateWorkspace<R> {
     repository: R,
 }
