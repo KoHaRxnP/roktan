@@ -2,7 +2,7 @@
 
 ## 1. Product definition
 
-R oktan is a hybrid creator platform for live and recorded content workflows. It provides a shared workspace, desktop live-operation capabilities, web-based management, mobile companion experiences, contextual intelligence, automation, and an extensible integration ecosystem.
+Roktan is a hybrid creator platform for live and recorded content workflows. It provides a shared workspace, desktop live-operation capabilities, web-based management, mobile companion experiences, contextual intelligence, automation, and an extensible integration ecosystem.
 
 ## 2. Personas and primary jobs
 
@@ -23,7 +23,7 @@ R oktan is a hybrid creator platform for live and recorded content workflows. It
 2. Review connected services, scenes, audio devices, avatar integrations, and assets.
 3. Run a readiness check with actionable diagnostics.
 4. Start or observe the stream through the configured integration.
-5. R oktan records relevant events and maintains a live session timeline.
+5. Roktan records relevant events and maintains a live session timeline.
 
 The readiness check MUST distinguish blocking issues from warnings. It MUST NOT silently change critical settings.
 
