@@ -2,7 +2,7 @@
 
 ## 1. Platform model
 
-R oktan is hybrid: Desktop, Web, and Mobile are distinct experiences over shared domain contracts and, where appropriate, shared services.
+Roktan is hybrid: Desktop, Web, and Mobile are distinct experiences over shared domain contracts and, where appropriate, shared services.
 
 ```mermaid
 flowchart TB
