@@ -69,7 +69,7 @@ Responsibilities:
 - Events, announcements, and community activity records.
 - Workspace member and collaborator workflows.
 
-R oktan should not claim ownership of platform audience identities or private data that the external service does not expose.
+Roktan should not claim ownership of platform audience identities or private data that the external service does not expose.
 
 ### 2.6 Flow
 
