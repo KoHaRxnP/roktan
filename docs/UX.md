@@ -2,14 +2,14 @@
 
 ## 1. Experience goal
 
-R oktan should feel like one coherent creator workspace, not a collection of unrelated dashboards. It should surface the right level of control for the current activity and keep essential live information immediately accessible.
+Roktan should feel like one coherent creator workspace, not a collection of unrelated dashboards. It should surface the right level of control for the current activity and keep essential live information immediately accessible.
 
 ## 2. Information architecture
 
 Proposed desktop navigation:
 
 ```text
-R oktan
+Roktan
 ├── Home
 ├── Live
 │   ├── Control Room
