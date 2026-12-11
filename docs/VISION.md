@@ -4,7 +4,7 @@
 
 **The Operating System for Creators.**
 
-R oktan is a creator workspace and extensible platform that connects the tools, information, people, and workflows involved in creating and distributing live and recorded content.
+Roktan is a creator workspace and extensible platform that connects the tools, information, people, and workflows involved in creating and distributing live and recorded content.
 
 It should become the place creators return to before, during, and after their work: preparing a stream, operating a live session, coordinating a team, turning recordings into content, understanding their audience, and planning what comes next.
 
@@ -14,7 +14,7 @@ The ambition is not to accumulate the largest number of features. It is to make 
 
 Creator workflows are fragmented across streaming software, avatar tools, chat clients, editing applications, social platforms, analytics dashboards, asset folders, and automation utilities. These tools often have different data models and do not share enough context.
 
-R oktan creates value by:
+Roktan creates value by:
 
 1. Connecting existing tools without requiring immediate replacement.
 2. Giving creators a consistent workspace and a coherent view of their activity.
@@ -25,7 +25,7 @@ R oktan creates value by:
 
 ## 3. Audience
 
-R oktan serves **all creators**, including:
+Roktan serves **all creators**, including:
 
 - VTubers using 2D or 3D avatars.
 - Face-cam and IRL streamers.
@@ -39,7 +39,7 @@ VTuber workflows are first-class. Avatar, tracking, expression, and motion capab
 
 ### 4.1 Creator-first, not platform-first
 
-Creators own their workflow and data. R oktan should not force a particular streaming service, social network, avatar format, editor, or AI provider.
+Creators own their workflow and data. Roktan should not force a particular streaming service, social network, avatar format, editor, or AI provider.
 
 ### 4.2 Integrate before replacing
 
@@ -75,7 +75,7 @@ The interface should support keyboard operation, scalable layouts, clear status 
 
 ## 5. Product outcomes
 
-R oktan should help creators:
+Roktan should help creators:
 
 - Spend less time switching between tools.
 - Reduce repetitive setup and post-stream work.
@@ -84,7 +84,7 @@ R oktan should help creators:
 - Understand activity without relying on vanity metrics alone.
 - Extend the product to fit specialized workflows.
 
-## 6. What R oktan is not
+## 6. What Roktan is not
 
 - Not a mandatory replacement for OBS or professional editing software.
 - Not a social network that requires creators to move their audience.
