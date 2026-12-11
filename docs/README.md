@@ -1,8 +1,8 @@
-# R oktan Documentation
+# Roktan Documentation
 
-> **R oktan** — The Operating System for Creators.
+> **Roktan** — The Operating System for Creators.
 
-This directory is the product and engineering design baseline for R oktan: a hybrid, extensible creator platform for VTubers, face-cam streamers, and other live and video creators.
+This directory is the product and engineering design baseline for Roktan: a hybrid, extensible creator platform for VTubers, face-cam streamers, and other live and video creators.
 
 ## Start here
 
@@ -42,4 +42,4 @@ The canonical product direction is:
 
 ## Scope boundary
 
-R oktan is not defined as a replacement for OBS, every avatar application, every editor, or every social platform. It is the coordination, context, automation, and workflow layer that makes those tools work together coherently. Native capabilities may be added when they provide a clear user benefit and can meet reliability expectations.
+Roktan is not defined as a replacement for OBS, every avatar application, every editor, or every social platform. It is the coordination, context, automation, and workflow layer that makes those tools work together coherently. Native capabilities may be added when they provide a clear user benefit and can meet reliability expectations.
