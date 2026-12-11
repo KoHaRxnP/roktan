@@ -5,7 +5,7 @@ This file records the current high-level decisions. Significant changes should a
 ## ADR-001: Product identity and scope
 
 - **Status:** Accepted
-- **Decision:** The product is named **R oktan** (repository: `roktan`) and targets all creators, including VTubers and face-cam streamers.
+- **Decision:** The product is named **Roktan** (repository: `roktan`) and targets all creators, including VTubers and face-cam streamers.
 - **Context:** A VTuber-only product would exclude adjacent creator workflows and constrain the platform's ecosystem.
 - **Consequences:** General creator workflows form the core domain; avatar capabilities are first-class optional capabilities.
 
