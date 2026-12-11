@@ -176,10 +176,14 @@ impl EventJournal for SqliteStore {
         limit: usize,
     ) -> Result<Vec<EventJournalEntry>, WorkspaceRepositoryError> {
         if sequence < 0 {
-            return Err(WorkspaceRepositoryError::new("event sequence must not be negative"));
+            return Err(WorkspaceRepositoryError::new(
+                "event sequence must not be negative",
+            ));
         }
         if limit == 0 || limit > 1_000 {
-            return Err(WorkspaceRepositoryError::new("event read limit must be between 1 and 1000"));
+            return Err(WorkspaceRepositoryError::new(
+                "event read limit must be between 1 and 1000",
+            ));
         }
 
         let connection = self
@@ -215,14 +219,20 @@ impl EventJournal for SqliteStore {
         rows.map(|row| {
             let (sequence, id, workspace_id, event_type, version, occurred_at, source, payload) =
                 row.map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
-            let id = Id::parse(&id)
-                .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+            let id =
+                Id::parse(&id).map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
             let workspace_id = Id::parse(&workspace_id)
                 .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
             let payload = serde_json::from_str(&payload)
                 .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
             let event = EventEnvelope::new(
-                id, workspace_id, event_type, version, occurred_at, source, payload,
+                id,
+                workspace_id,
+                event_type,
+                version,
+                occurred_at,
+                source,
+                payload,
             )
             .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
             Ok(EventJournalEntry::new(sequence, event))
@@ -240,9 +250,7 @@ pub enum SqliteStoreError {
 #[cfg(test)]
 mod tests {
     use super::SqliteStore;
-    use roktan_application::{
-        CreateWorkspace, EventJournal, WorkspaceRepository,
-    };
+    use roktan_application::{CreateWorkspace, EventJournal, WorkspaceRepository};
     use roktan_core::Id;
     use roktan_domain::Workspace;
     use roktan_events::EventEnvelope;
@@ -285,13 +293,25 @@ mod tests {
         store.insert(&workspace).unwrap();
 
         let first = EventEnvelope::new(
-            Id::new(), workspace.id(), "stream.started", 1, 20, "obs",
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            20,
+            "obs",
             json!({"scene": "Starting"}),
-        ).unwrap();
+        )
+        .unwrap();
         let second = EventEnvelope::new(
-            Id::new(), workspace.id(), "stream.ended", 1, 30, "obs",
+            Id::new(),
+            workspace.id(),
+            "stream.ended",
+            1,
+            30,
+            "obs",
             json!({"reason": "stopped"}),
-        ).unwrap();
+        )
+        .unwrap();
 
         let first_sequence = store.append(&first).unwrap();
         let second_sequence = store.append(&second).unwrap();
@@ -310,9 +330,15 @@ mod tests {
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
         store.insert(&workspace).unwrap();
         let event = EventEnvelope::new(
-            Id::new(), workspace.id(), "chat.message", 1, 20, "platform",
+            Id::new(),
+            workspace.id(),
+            "chat.message",
+            1,
+            20,
+            "platform",
             json!({"text": "hello"}),
-        ).unwrap();
+        )
+        .unwrap();
         let sequence = store.append(&event).unwrap();
 
         assert!(store.read_after(sequence, 10).unwrap().is_empty());
@@ -322,8 +348,15 @@ mod tests {
     fn rejects_event_for_unknown_workspace() {
         let store = SqliteStore::in_memory().unwrap();
         let event = EventEnvelope::new(
-            Id::new(), Id::new(), "stream.started", 1, 20, "obs", json!({}),
-        ).unwrap();
+            Id::new(),
+            Id::new(),
+            "stream.started",
+            1,
+            20,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
 
         assert!(store.append(&event).is_err());
     }
