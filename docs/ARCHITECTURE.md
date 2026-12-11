@@ -2,7 +2,7 @@
 
 ## 1. Architectural overview
 
-R oktan uses a modular, layered architecture with a local desktop runtime and optional cloud services. The same domain concepts and versioned contracts are shared across Desktop, Web, Mobile, and plugins.
+Roktan uses a modular, layered architecture with a local desktop runtime and optional cloud services. The same domain concepts and versioned contracts are shared across Desktop, Web, Mobile, and plugins.
 
 The architecture separates latency-sensitive live operation from background work, remote services, AI, and third-party extensions.
 
