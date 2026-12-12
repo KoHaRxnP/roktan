@@ -221,7 +221,11 @@ impl ObsAdapter {
             adapter_error("obs.invalid_endpoint", "OBS endpoint has no host", false)
         })?;
         let port = uri.port_u16().unwrap_or_else(|| {
-            if uri.scheme_str() == Some("wss") { 443 } else { 80 }
+            if uri.scheme_str() == Some("wss") {
+                443
+            } else {
+                80
+            }
         });
         let host = host.trim_start_matches('[').trim_end_matches(']');
         let addresses = (host, port)
@@ -249,10 +253,14 @@ impl ObsAdapter {
             .set_read_timeout(Some(IO_TIMEOUT))
             .and_then(|()| tcp_stream.set_write_timeout(Some(IO_TIMEOUT)))
             .and_then(|()| tcp_stream.set_nodelay(true))
-            .map_err(|error| adapter_error("obs.timeout_setup_failed", &error.to_string(), false))?;
+            .map_err(|error| {
+                adapter_error("obs.timeout_setup_failed", &error.to_string(), false)
+            })?;
 
-        let (mut socket, _) = client_tls_with_config(request, tcp_stream, None, None)
-            .map_err(|error| adapter_error("obs.websocket_handshake_failed", &error.to_string(), true))?;
+        let (mut socket, _) =
+            client_tls_with_config(request, tcp_stream, None, None).map_err(|error| {
+                adapter_error("obs.websocket_handshake_failed", &error.to_string(), true)
+            })?;
         set_socket_timeouts(&mut socket, IO_TIMEOUT, IO_TIMEOUT)?;
 
         let hello_message = read_protocol_message(&mut socket)?;
