@@ -724,6 +724,70 @@ fn protocol_error(code: &str, error: ObsError) -> IntegrationError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::thread;
+
+    fn test_event() -> EventEnvelope {
+        EventEnvelope::new(
+            Id::new(),
+            Id::new(),
+            "obs.test",
+            1,
+            1,
+            "obs",
+            json!({}),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn bounded_event_queue_applies_backpressure_and_resumes_after_ack() {
+        let queue = Arc::new(BoundedEventQueue::new(1));
+        let first = test_event();
+        let second = test_event();
+        assert!(queue.push(first.clone()));
+        assert_eq!(queue.len(), 1);
+
+        let producer_queue = Arc::clone(&queue);
+        let producer = thread::spawn(move || producer_queue.push(second.clone()));
+
+        // The second event cannot enter until the first is acknowledged.
+        thread::sleep(Duration::from_millis(30));
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.peek(10), vec![first.clone()]);
+
+        queue.acknowledge(&[first.id()]).unwrap();
+        assert!(producer.join().unwrap());
+        assert_eq!(queue.len(), 1);
+    }
+
+    #[test]
+    fn shutdown_unblocks_a_producer_waiting_on_a_full_queue() {
+        let queue = Arc::new(BoundedEventQueue::new(1));
+        assert!(queue.push(test_event()));
+
+        let producer_queue = Arc::clone(&queue);
+        let (started_sender, started_receiver) = mpsc::channel();
+        let producer = thread::spawn(move || {
+            started_sender.send(()).unwrap();
+            producer_queue.push(test_event())
+        });
+        started_receiver.recv().unwrap();
+        thread::sleep(Duration::from_millis(30));
+
+        queue.shutdown();
+        assert!(!producer.join().unwrap());
+        assert_eq!(queue.len(), 1, "shutdown must not evict retained events");
+    }
+
+    #[test]
+    fn rejects_duplicate_acknowledgements_without_removing_events() {
+        let queue = BoundedEventQueue::new(2);
+        let event = test_event();
+        assert!(queue.push(event.clone()));
+
+        assert!(queue.acknowledge(&[event.id(), event.id()]).is_err());
+        assert_eq!(queue.peek(10), vec![event]);
+    }
 
     #[test]
     fn validates_endpoint_scheme() {
