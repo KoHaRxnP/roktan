@@ -229,7 +229,10 @@ mod tests {
     fn lifecycle_and_command_execution_work() {
         let runtime = IntegrationRuntime::new();
         runtime.register(Box::new(FakeAdapter::new())).unwrap();
-        assert_eq!(runtime.snapshot("test.fake").unwrap().state, IntegrationState::Stopped);
+        assert_eq!(
+            runtime.snapshot("test.fake").unwrap().state,
+            IntegrationState::Stopped
+        );
         runtime.start("test.fake", Id::new()).unwrap();
         let command = IntegrationCommand::new(
             Id::new(),
