@@ -243,7 +243,7 @@ impl ObsAdapter {
                 Err(error) => last_connect_error = Some(error),
             }
         }
-        let mut tcp_stream = tcp_stream.ok_or_else(|| {
+        let tcp_stream = tcp_stream.ok_or_else(|| {
             let message = last_connect_error
                 .map(|error| error.to_string())
                 .unwrap_or_else(|| "OBS endpoint resolved to no socket addresses".into());
