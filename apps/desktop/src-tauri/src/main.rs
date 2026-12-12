@@ -36,6 +36,16 @@ struct Scene {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct RecentEvent {
+    sequence: i64,
+    event_type: String,
+    source: String,
+    occurred_at_unix_ms: i64,
+    payload: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SceneList {
     scenes: Vec<Scene>,
     current_program_scene_name: Option<String>,
@@ -144,10 +154,34 @@ fn list_obs_scenes(state: State<'_, DesktopState>) -> Result<SceneList, String> 
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
+    let current_program_scene_name = output
+        .get("current_program_scene_name")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     Ok(SceneList {
         scenes,
-        current_program_scene_name: None,
+        current_program_scene_name,
     })
+}
+
+#[tauri::command]
+fn list_recent_events(state: State<'_, DesktopState>) -> Result<Vec<RecentEvent>, String> {
+    let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
+    let entries = host.read_events_after(0, 50).map_err(|error| error.to_string())?;
+    Ok(entries
+        .into_iter()
+        .rev()
+        .map(|entry| {
+            let event = entry.event();
+            RecentEvent {
+                sequence: entry.sequence(),
+                event_type: event.event_type().to_owned(),
+                source: event.source().to_owned(),
+                occurred_at_unix_ms: event.occurred_at_unix_ms(),
+                payload: event.payload().clone(),
+            }
+        })
+        .collect())
 }
 
 #[tauri::command]
@@ -176,6 +210,7 @@ fn main() {
             connect_obs,
             disconnect_obs,
             list_obs_scenes,
+            list_recent_events,
             switch_obs_scene
         ])
         .run(tauri::generate_context!())

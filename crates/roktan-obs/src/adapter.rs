@@ -474,7 +474,10 @@ impl IntegrationAdapter for ObsAdapter {
                 "scenes": scenes.into_iter().map(|scene| json!({
                     "name": scene.name,
                     "uuid": scene.uuid
-                })).collect::<Vec<_>>()
+                })).collect::<Vec<_>>(),
+                "current_program_scene_name": response.response_data
+                    .get("currentProgramSceneName")
+                    .and_then(Value::as_str)
             })
         } else {
             output

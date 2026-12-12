@@ -4,6 +4,13 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 type RuntimeStatus = "checking" | "connected" | "disconnected";
 
 type Scene = { name: string; uuid?: string | null };
+type RecentEvent = {
+  sequence: number;
+  eventType: string;
+  source: string;
+  occurredAtUnixMs: number;
+  payload: unknown;
+};
 
 function isDesktop(): boolean {
   return isTauri();
@@ -13,6 +20,7 @@ export default function App() {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>("checking");
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [activeScene, setActiveScene] = useState("");
+  const [recentEvents, setRecentEvents] = useState<RecentEvent[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -29,6 +37,16 @@ export default function App() {
       });
   }, []);
 
+  async function refreshEvents() {
+    if (!isDesktop()) return;
+    try {
+      const events = await invoke<RecentEvent[]>("list_recent_events");
+      setRecentEvents(events);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
   async function refreshScenes() {
     if (!isDesktop()) return;
     setError("");
@@ -37,10 +55,18 @@ export default function App() {
       setScenes(result.scenes);
       setActiveScene(result.currentProgramSceneName ?? "");
       setRuntimeStatus("connected");
+      await refreshEvents();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
   }
+
+  useEffect(() => {
+    if (!isDesktop() || !connected) return;
+    void refreshEvents();
+    const timer = window.setInterval(() => void refreshEvents(), 5000);
+    return () => window.clearInterval(timer);
+  }, [runtimeStatus]);
 
   async function selectScene(sceneName: string) {
     if (!isDesktop()) return;
@@ -92,7 +118,7 @@ export default function App() {
             </section>
             <section className="panel activity-panel" id="events">
               <div className="panel-header"><div><h3>Recent activity</h3><p>Events recorded by your workspace.</p></div><span className="panel-icon">≋</span></div>
-              <div className="empty-state"><span className="empty-icon">◷</span><strong>Nothing here yet</strong><p>Integration events will appear here as they arrive.</p></div>
+              {recentEvents.length > 0 ? <div className="event-list">{recentEvents.map((event) => <article className="event-row" key={event.sequence}><span className="event-marker" /><div className="event-copy"><strong>{event.eventType.replaceAll(".", " ")}</strong><small>{event.source} · {new Date(event.occurredAtUnixMs).toLocaleTimeString()}</small></div><span className="event-sequence">#{event.sequence}</span></article>)}</div> : <div className="empty-state"><span className="empty-icon">◷</span><strong>Nothing here yet</strong><p>Integration events will appear here as they arrive.</p></div>}
             </section>
           </div>
 
