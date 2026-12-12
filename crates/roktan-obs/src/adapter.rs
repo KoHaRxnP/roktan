@@ -630,7 +630,6 @@ mod tests {
         assert!(ObsAdapterConfig::new("http://127.0.0.1:4455", None, 33).is_err());
     }
 
-
     #[test]
     fn receives_events_without_waiting_for_a_command() {
         use std::{net::TcpListener, thread, time::Instant};
