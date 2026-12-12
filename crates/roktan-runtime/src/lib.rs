@@ -244,7 +244,10 @@ mod tests {
             &json!({"ok": true})
         );
         runtime.stop("test.fake").unwrap();
-        assert_eq!(runtime.snapshot("test.fake").unwrap().state, IntegrationState::Stopped);
+        assert_eq!(
+            runtime.snapshot("test.fake").unwrap().state,
+            IntegrationState::Stopped
+        );
     }
 
     #[test]
