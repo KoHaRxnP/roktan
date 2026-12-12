@@ -202,3 +202,150 @@ pub enum IngestIntegrationEventsError {
     #[error(transparent)]
     Ingest(#[from] IngestEventError),
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use roktan_core::Id;
+    use serde_json::json;
+
+    struct FakeJournal {
+        next_sequence: Mutex<i64>,
+        fail_append: bool,
+    }
+
+    impl FakeJournal {
+        fn new(fail_append: bool) -> Self {
+            Self {
+                next_sequence: Mutex::new(0),
+                fail_append,
+            }
+        }
+    }
+
+    impl EventJournal for FakeJournal {
+        fn append(&self, _: &EventEnvelope) -> Result<i64, WorkspaceRepositoryError> {
+            if self.fail_append {
+                return Err(WorkspaceRepositoryError::new("append failed"));
+            }
+            let mut sequence = self.next_sequence.lock().unwrap();
+            *sequence += 1;
+            Ok(*sequence)
+        }
+
+        fn read_after(
+            &self,
+            _: i64,
+            _: usize,
+        ) -> Result<Vec<EventJournalEntry>, WorkspaceRepositoryError> {
+            Ok(Vec::new())
+        }
+    }
+
+    struct FakeSource {
+        pending: Mutex<Vec<EventEnvelope>>,
+        acknowledged: Mutex<Vec<Id>>,
+    }
+
+    impl FakeSource {
+        fn new(events: Vec<EventEnvelope>) -> Self {
+            Self {
+                pending: Mutex::new(events),
+                acknowledged: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn acknowledged(&self) -> Vec<Id> {
+            self.acknowledged.lock().unwrap().clone()
+        }
+    }
+
+    impl IntegrationEventSource for FakeSource {
+        fn pending_events(
+            &self,
+            _: &str,
+            limit: usize,
+        ) -> Result<Vec<EventEnvelope>, IntegrationEventSourceError> {
+            Ok(self.pending.lock().unwrap().iter().take(limit).cloned().collect())
+        }
+
+        fn acknowledge_events(
+            &self,
+            _: &str,
+            event_ids: &[Id],
+        ) -> Result<(), IntegrationEventSourceError> {
+            let mut pending = self.pending.lock().unwrap();
+            let mut acknowledged = self.acknowledged.lock().unwrap();
+            for id in event_ids {
+                let index = pending.iter().position(|event| event.id() == *id)
+                    .ok_or_else(|| IntegrationEventSourceError::new("unknown event"))?;
+                pending.remove(index);
+                acknowledged.push(*id);
+            }
+            Ok(())
+        }
+    }
+
+    fn event() -> EventEnvelope {
+        EventEnvelope::new(
+            Id::new(),
+            Id::new(),
+            "stream.started",
+            1,
+            42,
+            "obs",
+            json!({"scene": "Starting"}),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn ingests_and_acknowledges_only_after_journaling() {
+        let event = event();
+        let event_id = event.id();
+        let journal = FakeJournal::new(false);
+        let source = FakeSource::new(vec![event.clone()]);
+        let router = EventRouter::new();
+        let receiver = router.subscribe().unwrap();
+        let use_case = IngestIntegrationEvents::new(&journal, &source, router);
+
+        let result = use_case.execute("obs", 10).unwrap();
+
+        assert_eq!(result.ingested(), 1);
+        assert_eq!(result.last_sequence(), Some(1));
+        assert_eq!(result.notified_subscribers(), 1);
+        assert_eq!(receiver.recv().unwrap(), event);
+        assert_eq!(source.acknowledged(), vec![event_id]);
+        assert!(source.pending.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn does_not_acknowledge_when_journal_append_fails() {
+        let event = event();
+        let journal = FakeJournal::new(true);
+        let source = FakeSource::new(vec![event]);
+        let use_case = IngestIntegrationEvents::new(&journal, &source, EventRouter::new());
+
+        assert!(matches!(
+            use_case.execute("obs", 10),
+            Err(IngestIntegrationEventsError::Ingest(IngestEventError::Journal(_)))
+        ));
+        assert!(source.acknowledged().is_empty());
+        assert_eq!(source.pending.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rejects_invalid_batch_limit_before_reading_source() {
+        let journal = FakeJournal::new(false);
+        let source = FakeSource::new(Vec::new());
+        let use_case = IngestIntegrationEvents::new(&journal, &source, EventRouter::new());
+
+        assert!(matches!(
+            use_case.execute("obs", 0),
+            Err(IngestIntegrationEventsError::InvalidLimit)
+        ));
+        assert!(source.acknowledged().is_empty());
+    }
+}
