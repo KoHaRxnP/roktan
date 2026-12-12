@@ -220,8 +220,14 @@ mod tests {
             Ok(())
         }
 
-        fn execute(&mut self, command: IntegrationCommand) -> Result<IntegrationResponse, IntegrationError> {
-            Ok(IntegrationResponse::new(command.request_id(), json!({"ok": true})))
+        fn execute(
+            &mut self,
+            command: IntegrationCommand,
+        ) -> Result<IntegrationResponse, IntegrationError> {
+            Ok(IntegrationResponse::new(
+                command.request_id(),
+                json!({"ok": true}),
+            ))
         }
     }
 
