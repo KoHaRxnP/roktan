@@ -59,7 +59,7 @@ UI notifications may be best-effort and reconstructed from durable state. Critic
 
 ### Adapter acknowledgement boundary
 
-Integration adapters expose a non-consuming `pending_events(limit)` view and an `acknowledge_events(event_ids)` operation. The host must persist pending events before acknowledging their IDs. Adapters must reject duplicate or unknown acknowledgement IDs without partially removing the requested set. This contract is implemented in the integration/runtime crates and the OBS adapter. The application-level journal bridge and idempotent journal append are still pending; therefore the current implementation does not yet guarantee durable OBS event delivery across process failure. The OBS worker-to-adapter channel is also currently unbounded.
+Integration adapters expose a non-consuming `pending_events(limit)` view and an `acknowledge_events(event_ids)` operation. The host must persist pending events before acknowledging their IDs. Adapters must reject duplicate or unknown acknowledgement IDs without partially removing the requested set. This contract is implemented in the integration/runtime crates and the OBS adapter. The application-level `IngestIntegrationEvents` use case now reads through an `IntegrationEventSource` port, appends each event to the journal, then acknowledges its ID. SQLite append is idempotent for identical event IDs and contents and rejects content collisions. The host still needs to schedule this use case in its runtime loop. This improves durable handoff but does not make the OBS worker-to-adapter channel persistent across process failure. The OBS worker-to-adapter channel is also currently unbounded.
 
 ## 5. Command versus event
 
