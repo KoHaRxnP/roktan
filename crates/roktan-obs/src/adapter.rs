@@ -1,6 +1,6 @@
 use crate::{
-    build_identify, build_request, normalize_event, parse_hello, parse_identified,
-    parse_message, parse_request_response, parse_scene_list, ObsError, ObsMessage,
+    build_identify, build_request, normalize_event, parse_hello, parse_identified, parse_message,
+    parse_request_response, parse_scene_list, ObsError, ObsMessage,
 };
 use roktan_core::Id;
 use roktan_events::EventEnvelope;
@@ -14,13 +14,10 @@ use std::{
     net::TcpStream,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tungstenite::{
-    stream::MaybeTlsStream, connect, Message, WebSocket,
-};
+use tungstenite::{connect, stream::MaybeTlsStream, Message, WebSocket};
 
 type ObsSocket = WebSocket<MaybeTlsStream<TcpStream>>;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct ObsAdapterConfig {
@@ -67,17 +64,14 @@ impl ObsAdapter {
     pub fn new(config: ObsAdapterConfig) -> Result<Self, IntegrationError> {
         let descriptor = IntegrationDescriptor::new("obs.core", "OBS Studio", 1)
             .map_err(|error| adapter_error("obs.invalid_contract", &error.to_string(), false))?;
-        let capabilities = [
-            "scene.list.read",
-            "scene.switch",
-        ]
-        .into_iter()
-        .map(|value| {
-            Capability::new(value).map_err(|error| {
-                adapter_error("obs.invalid_contract", &error.to_string(), false)
+        let capabilities = ["scene.list.read", "scene.switch"]
+            .into_iter()
+            .map(|value| {
+                Capability::new(value).map_err(|error| {
+                    adapter_error("obs.invalid_contract", &error.to_string(), false)
+                })
             })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
 
         Ok(Self {
             descriptor,
@@ -140,9 +134,10 @@ impl ObsAdapter {
         let request_id_text = request_id.to_string();
         let request = build_request(request_type, &request_id_text, request_data)
             .map_err(|error| protocol_error("obs.invalid_request", error))?;
-        let socket = self.socket.as_mut().ok_or_else(|| {
-            adapter_error("obs.not_connected", "OBS is not connected", true)
-        })?;
+        let socket = self
+            .socket
+            .as_mut()
+            .ok_or_else(|| adapter_error("obs.not_connected", "OBS is not connected", true))?;
         write_protocol_message(socket, &request)?;
 
         loop {
@@ -192,15 +187,18 @@ impl ObsAdapter {
 
     fn capture_event(&mut self, message: &ObsMessage) -> Result<(), IntegrationError> {
         let workspace_id = self.workspace_id.ok_or_else(|| {
-            adapter_error("obs.workspace_missing", "OBS workspace context is missing", false)
+            adapter_error(
+                "obs.workspace_missing",
+                "OBS workspace context is missing",
+                false,
+            )
         })?;
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|error| adapter_error("obs.clock_error", &error.to_string(), false))?
             .as_millis();
-        let timestamp = i64::try_from(timestamp).map_err(|error| {
-            adapter_error("obs.invalid_timestamp", &error.to_string(), false)
-        })?;
+        let timestamp = i64::try_from(timestamp)
+            .map_err(|error| adapter_error("obs.invalid_timestamp", &error.to_string(), false))?;
         if let Some(event) = normalize_event(message, workspace_id, timestamp)
             .map_err(|error| protocol_error("obs.invalid_event", error))?
         {
@@ -349,11 +347,7 @@ fn read_protocol_message(socket: &mut ObsSocket) -> Result<ObsMessage, Integrati
             }
             Ok(Message::Frame(_)) => {}
             Err(error) => {
-                return Err(adapter_error(
-                    "obs.websocket_io",
-                    &error.to_string(),
-                    true,
-                ));
+                return Err(adapter_error("obs.websocket_io", &error.to_string(), true));
             }
         }
     }
@@ -372,17 +366,19 @@ fn write_protocol_message(
 
 fn set_socket_timeouts(socket: &mut ObsSocket) -> Result<(), IntegrationError> {
     let stream = socket.get_mut();
-    let result = match stream {
-        MaybeTlsStream::Plain(stream) => {
-            stream.set_read_timeout(Some(IO_TIMEOUT))?;
-            stream.set_write_timeout(Some(IO_TIMEOUT))
+    let result = (|| -> std::io::Result<()> {
+        match stream {
+            MaybeTlsStream::Plain(stream) => {
+                stream.set_read_timeout(Some(IO_TIMEOUT))?;
+                stream.set_write_timeout(Some(IO_TIMEOUT))
+            }
+            MaybeTlsStream::Rustls(stream) => {
+                stream.get_ref().set_read_timeout(Some(IO_TIMEOUT))?;
+                stream.get_ref().set_write_timeout(Some(IO_TIMEOUT))
+            }
+            _ => Ok(()),
         }
-        MaybeTlsStream::Rustls(stream) => {
-            stream.get_ref().set_read_timeout(Some(IO_TIMEOUT))?;
-            stream.get_ref().set_write_timeout(Some(IO_TIMEOUT))
-        }
-        _ => Ok(()),
-    };
+    })();
     result.map_err(|error| adapter_error("obs.timeout_setup_failed", &error.to_string(), false))
 }
 
@@ -408,10 +404,9 @@ mod tests {
 
     #[test]
     fn advertises_only_implemented_capabilities() {
-        let adapter = ObsAdapter::new(
-            ObsAdapterConfig::new("ws://127.0.0.1:4455", None, 33).unwrap(),
-        )
-        .unwrap();
+        let adapter =
+            ObsAdapter::new(ObsAdapterConfig::new("ws://127.0.0.1:4455", None, 33).unwrap())
+                .unwrap();
         let capabilities = adapter
             .capabilities()
             .iter()
