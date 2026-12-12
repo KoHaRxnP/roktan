@@ -134,58 +134,6 @@ impl ObsAdapter {
         let request_id_text = request_id.to_string();
         let request = build_request(request_type, &request_id_text, request_data)
             .map_err(|error| protocol_error("obs.invalid_request", error))?;
-        let socket = self
-            .socket
-            .as_mut()
-            .ok_or_else(|| adapter_error("obs.not_connected", "OBS is not connected", true))?;
-        write_protocol_message(socket, &request)?;
-
-        loop {
-            let message = read_protocol_message(socket)?;
-            match message.op {
-                5 => self.capture_event(&message)?,
-                7 => {
-                    let response = parse_request_response(&message)
-                        .map_err(|error| protocol_error("obs.invalid_response", error))?;
-                    if response.request_id != request_id_text {
-                        return Err(adapter_error(
-                            "obs.mismatched_request_id",
-                            "OBS returned a response for a different request",
-                            false,
-                        ));
-                    }
-                    if response.request_type != request_type {
-                        return Err(adapter_error(
-                            "obs.mismatched_request_type",
-                            "OBS returned a response for a different request type",
-                            false,
-                        ));
-                    }
-                    if !response.success {
-                        return Err(adapter_error(
-                            "obs.request_failed",
-                            &format!(
-                                "OBS request failed ({}): {}",
-                                response.code,
-                                response.comment.unwrap_or_default()
-                            ),
-                            false,
-                        ));
-                    }
-                    return Ok(response.response_data);
-                }
-                _ => {
-                    return Err(adapter_error(
-                        "obs.unexpected_message",
-                        "OBS sent an unexpected message while waiting for a request response",
-                        false,
-                    ));
-                }
-            }
-        }
-    }
-
-    fn capture_event(&mut self, message: &ObsMessage) -> Result<(), IntegrationError> {
         let workspace_id = self.workspace_id.ok_or_else(|| {
             adapter_error(
                 "obs.workspace_missing",
@@ -193,18 +141,66 @@ impl ObsAdapter {
                 false,
             )
         })?;
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| adapter_error("obs.clock_error", &error.to_string(), false))?
-            .as_millis();
-        let timestamp = i64::try_from(timestamp)
-            .map_err(|error| adapter_error("obs.invalid_timestamp", &error.to_string(), false))?;
-        if let Some(event) = normalize_event(message, workspace_id, timestamp)
-            .map_err(|error| protocol_error("obs.invalid_event", error))?
-        {
-            self.events.push_back(event);
-        }
-        Ok(())
+        let mut received_events = Vec::new();
+
+        let output = {
+            let socket = self
+                .socket
+                .as_mut()
+                .ok_or_else(|| adapter_error("obs.not_connected", "OBS is not connected", true))?;
+            write_protocol_message(socket, &request)?;
+
+            loop {
+                let message = read_protocol_message(socket)?;
+                match message.op {
+                    5 => {
+                        if let Some(event) = normalize_event_now(&message, workspace_id)? {
+                            received_events.push(event);
+                        }
+                    }
+                    7 => {
+                        let response = parse_request_response(&message)
+                            .map_err(|error| protocol_error("obs.invalid_response", error))?;
+                        if response.request_id != request_id_text {
+                            return Err(adapter_error(
+                                "obs.mismatched_request_id",
+                                "OBS returned a response for a different request",
+                                false,
+                            ));
+                        }
+                        if response.request_type != request_type {
+                            return Err(adapter_error(
+                                "obs.mismatched_request_type",
+                                "OBS returned a response for a different request type",
+                                false,
+                            ));
+                        }
+                        if !response.success {
+                            return Err(adapter_error(
+                                "obs.request_failed",
+                                &format!(
+                                    "OBS request failed ({}): {}",
+                                    response.code,
+                                    response.comment.unwrap_or_default()
+                                ),
+                                false,
+                            ));
+                        }
+                        break response.response_data;
+                    }
+                    _ => {
+                        return Err(adapter_error(
+                            "obs.unexpected_message",
+                            "OBS sent an unexpected message while waiting for a request response",
+                            false,
+                        ));
+                    }
+                }
+            }
+        };
+
+        self.events.extend(received_events);
+        Ok(output)
     }
 }
 
@@ -318,6 +314,20 @@ impl IntegrationAdapter for ObsAdapter {
 
         Ok(IntegrationResponse::new(command.request_id(), output))
     }
+}
+
+fn normalize_event_now(
+    message: &ObsMessage,
+    workspace_id: Id,
+) -> Result<Option<EventEnvelope>, IntegrationError> {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| adapter_error("obs.clock_error", &error.to_string(), false))?
+        .as_millis();
+    let timestamp = i64::try_from(timestamp)
+        .map_err(|error| adapter_error("obs.invalid_timestamp", &error.to_string(), false))?;
+    normalize_event(message, workspace_id, timestamp)
+        .map_err(|error| protocol_error("obs.invalid_event", error))
 }
 
 fn read_protocol_message(socket: &mut ObsSocket) -> Result<ObsMessage, IntegrationError> {
