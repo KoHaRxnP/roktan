@@ -215,13 +215,7 @@ impl IntegrationAdapter for ObsAdapter {
         let worker = match thread::Builder::new()
             .name("roktan-obs-events".into())
             .spawn(move || {
-                run_worker(
-                    socket,
-                    workspace_id,
-                    command_receiver,
-                    event_sender,
-                    state,
-                );
+                run_worker(socket, workspace_id, command_receiver, event_sender, state);
             }) {
             Ok(worker) => worker,
             Err(error) => {
@@ -282,7 +276,11 @@ impl IntegrationAdapter for ObsAdapter {
 
         let (request_type, request_data) = Self::request_type_and_data(&command)?;
         let sender = self.command_sender.as_ref().ok_or_else(|| {
-            adapter_error("obs.worker_unavailable", "OBS event worker is unavailable", true)
+            adapter_error(
+                "obs.worker_unavailable",
+                "OBS event worker is unavailable",
+                true,
+            )
         })?;
         let (response_sender, response_receiver) = mpsc::channel();
         sender
