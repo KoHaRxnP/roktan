@@ -244,18 +244,21 @@ impl EventJournal for SqliteStore {
             .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
 
         let rows = statement
-            .query_map(params![workspace_id.to_string(), sequence, limit as i64], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, u16>(4)?,
-                    row.get::<_, i64>(5)?,
-                    row.get::<_, String>(6)?,
-                    row.get::<_, String>(7)?,
-                ))
-            })
+            .query_map(
+                params![workspace_id.to_string(), sequence, limit as i64],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, u16>(4)?,
+                        row.get::<_, i64>(5)?,
+                        row.get::<_, String>(6)?,
+                        row.get::<_, String>(7)?,
+                    ))
+                },
+            )
             .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
 
         rows.map(|row| {
@@ -480,7 +483,10 @@ mod tests {
         .unwrap();
         let sequence = store.append(&event).unwrap();
 
-        assert!(store.read_after(workspace.id(), sequence, 10).unwrap().is_empty());
+        assert!(store
+            .read_after(workspace.id(), sequence, 10)
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
