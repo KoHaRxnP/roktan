@@ -630,14 +630,10 @@ mod tests {
         assert!(ObsAdapterConfig::new("http://127.0.0.1:4455", None, 33).is_err());
     }
 
- 
+
     #[test]
     fn receives_events_without_waiting_for_a_command() {
-        use std::{
-            net::TcpListener,
-            thread,
-            time::Instant,
-        };
+        use std::{net::TcpListener, thread, time::Instant};
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -687,13 +683,10 @@ mod tests {
             let _ = socket.read();
         });
 
-        let mut adapter = ObsAdapter::new(
-            ObsAdapterConfig::new(format!("ws://{address}"), None, 33).unwrap(),
-        )
-        .unwrap();
-        adapter
-            .start(IntegrationContext::new(Id::new()))
-            .unwrap();
+        let mut adapter =
+            ObsAdapter::new(ObsAdapterConfig::new(format!("ws://{address}"), None, 33).unwrap())
+                .unwrap();
+        adapter.start(IntegrationContext::new(Id::new())).unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(2);
         let events = loop {
