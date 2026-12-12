@@ -137,8 +137,13 @@ impl IntegrationRuntime {
     }
 
     fn entry(&self, id: &str) -> Result<(Vec<Capability>, SharedAdapter), RuntimeError> {
-        let entries = self.entries.lock().map_err(|_| RuntimeError::LockPoisoned)?;
-        let entry = entries.get(id).ok_or_else(|| RuntimeError::NotFound(id.into()))?;
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|_| RuntimeError::LockPoisoned)?;
+        let entry = entries
+            .get(id)
+            .ok_or_else(|| RuntimeError::NotFound(id.into()))?;
         Ok((entry.capabilities.clone(), Arc::clone(&entry.adapter)))
     }
 
