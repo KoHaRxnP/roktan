@@ -102,7 +102,9 @@ impl IntegrationRuntime {
             });
         }
 
-        let mut adapter = adapter.lock().map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        let mut adapter = adapter
+            .lock()
+            .map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
         let state = catch_unwind(AssertUnwindSafe(|| adapter.state()))
             .map_err(|_| RuntimeError::AdapterPanicked(id.into()))?;
         if state != IntegrationState::Ready {
