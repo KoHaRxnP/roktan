@@ -1,6 +1,7 @@
 //! Stable contracts for adapters to external applications and services.
 
 use roktan_core::Id;
+use roktan_events::EventEnvelope;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -168,6 +169,11 @@ pub trait IntegrationAdapter: Send + Sync {
         &mut self,
         command: IntegrationCommand,
     ) -> Result<IntegrationResponse, IntegrationError>;
+
+    /// Drains events collected by this adapter since the previous call.
+    fn drain_events(&mut self) -> Vec<EventEnvelope> {
+        Vec::new()
+    }
 }
 
 #[derive(Clone, Debug, Eq, Error, PartialEq)]

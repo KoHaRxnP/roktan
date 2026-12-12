@@ -1,6 +1,7 @@
 //! In-process lifecycle and command supervision for integration adapters.
 
 use roktan_core::Id;
+use roktan_events::EventEnvelope;
 use roktan_integration::{
     Capability, IntegrationAdapter, IntegrationCommand, IntegrationContext, IntegrationDescriptor,
     IntegrationError, IntegrationResponse, IntegrationState,
@@ -126,6 +127,16 @@ impl IntegrationRuntime {
             return Err(RuntimeError::MismatchedRequestId(id.into()));
         }
         Ok(response)
+    }
+
+    /// Drains events collected by an integration's background workers.
+    pub fn drain_events(&self, id: &str) -> Result<Vec<EventEnvelope>, RuntimeError> {
+        let adapter = self.adapter(id)?;
+        let mut adapter = adapter
+            .lock()
+            .map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        catch_unwind(AssertUnwindSafe(|| adapter.drain_events()))
+            .map_err(|_| RuntimeError::AdapterPanicked(id.into()))
     }
 
     pub fn snapshot(&self, id: &str) -> Result<IntegrationSnapshot, RuntimeError> {

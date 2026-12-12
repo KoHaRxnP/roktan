@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 roktan-core = { path = "../roktan-core" }
 roktan-integration = { path = "../roktan-integration" }
+roktan-events = { path = "../roktan-events" }
 thiserror.workspace = true
 
 [dev-dependencies]

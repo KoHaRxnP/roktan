@@ -10,8 +10,12 @@ use roktan_integration::{
 };
 use serde_json::{json, Value};
 use std::{
-    collections::VecDeque,
     net::TcpStream,
+    sync::{
+        mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
+        Arc, Mutex,
+    },
+    thread::{self, JoinHandle},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tungstenite::{connect, stream::MaybeTlsStream, Message, WebSocket};
@@ -19,6 +23,18 @@ use tungstenite::{connect, stream::MaybeTlsStream, Message, WebSocket};
 type ObsSocket = WebSocket<MaybeTlsStream<TcpStream>>;
 
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(100);
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(7);
+
+enum WorkerCommand {
+    Execute {
+        request_type: String,
+        request_data: Value,
+        request_id: Id,
+        response: Sender<Result<Value, IntegrationError>>,
+    },
+    Stop(Sender<()>),
+}
 
 pub struct ObsAdapterConfig {
     endpoint: String,
@@ -54,10 +70,10 @@ pub struct ObsAdapter {
     descriptor: IntegrationDescriptor,
     capabilities: Vec<Capability>,
     config: ObsAdapterConfig,
-    state: IntegrationState,
-    workspace_id: Option<Id>,
-    socket: Option<ObsSocket>,
-    events: VecDeque<EventEnvelope>,
+    state: Arc<Mutex<IntegrationState>>,
+    command_sender: Option<Sender<WorkerCommand>>,
+    event_receiver: Option<Mutex<Receiver<EventEnvelope>>>,
+    worker: Option<JoinHandle<()>>,
 }
 
 impl ObsAdapter {
@@ -77,25 +93,30 @@ impl ObsAdapter {
             descriptor,
             capabilities,
             config,
-            state: IntegrationState::Stopped,
-            workspace_id: None,
-            socket: None,
-            events: VecDeque::new(),
+            state: Arc::new(Mutex::new(IntegrationState::Stopped)),
+            command_sender: None,
+            event_receiver: None,
+            worker: None,
         })
     }
 
-    /// Returns normalized OBS events received while servicing commands.
-    ///
-    /// The current synchronous adapter reads events while waiting for request
-    /// responses. A dedicated event pump will replace this polling model.
+    /// Drains events received by the continuously running WebSocket worker.
     pub fn drain_events(&mut self) -> Vec<EventEnvelope> {
-        self.events.drain(..).collect()
+        self.event_receiver
+            .as_ref()
+            .and_then(|receiver| receiver.lock().ok())
+            .map(|receiver| receiver.try_iter().collect())
+            .unwrap_or_default()
     }
 
-    fn connect_and_identify(&mut self) -> Result<ObsSocket, IntegrationError> {
+    fn set_state(&self, next: IntegrationState) {
+        set_shared_state(&self.state, next);
+    }
+
+    fn connect_and_identify(&self) -> Result<ObsSocket, IntegrationError> {
         let (mut socket, _) = connect(self.config.endpoint.as_str())
             .map_err(|error| adapter_error("obs.connect_failed", &error.to_string(), true))?;
-        set_socket_timeouts(&mut socket)?;
+        set_socket_timeouts(&mut socket, IO_TIMEOUT, IO_TIMEOUT)?;
 
         let hello_message = read_protocol_message(&mut socket)?;
         let hello = parse_hello(&hello_message)
@@ -125,82 +146,32 @@ impl ObsAdapter {
         }
     }
 
-    fn execute_request(
-        &mut self,
-        request_type: &str,
-        request_data: Value,
-        request_id: Id,
-    ) -> Result<Value, IntegrationError> {
-        let request_id_text = request_id.to_string();
-        let request = build_request(request_type, &request_id_text, request_data)
-            .map_err(|error| protocol_error("obs.invalid_request", error))?;
-        let workspace_id = self.workspace_id.ok_or_else(|| {
-            adapter_error(
-                "obs.workspace_missing",
-                "OBS workspace context is missing",
-                false,
-            )
-        })?;
-        let mut received_events = Vec::new();
-
-        let output = {
-            let socket = self
-                .socket
-                .as_mut()
-                .ok_or_else(|| adapter_error("obs.not_connected", "OBS is not connected", true))?;
-            write_protocol_message(socket, &request)?;
-
-            loop {
-                let message = read_protocol_message(socket)?;
-                match message.op {
-                    5 => {
-                        if let Some(event) = normalize_event_now(&message, workspace_id)? {
-                            received_events.push(event);
-                        }
-                    }
-                    7 => {
-                        let response = parse_request_response(&message)
-                            .map_err(|error| protocol_error("obs.invalid_response", error))?;
-                        if response.request_id != request_id_text {
-                            return Err(adapter_error(
-                                "obs.mismatched_request_id",
-                                "OBS returned a response for a different request",
-                                false,
-                            ));
-                        }
-                        if response.request_type != request_type {
-                            return Err(adapter_error(
-                                "obs.mismatched_request_type",
-                                "OBS returned a response for a different request type",
-                                false,
-                            ));
-                        }
-                        if !response.success {
-                            return Err(adapter_error(
-                                "obs.request_failed",
-                                &format!(
-                                    "OBS request failed ({}): {}",
-                                    response.code,
-                                    response.comment.unwrap_or_default()
-                                ),
-                                false,
-                            ));
-                        }
-                        break response.response_data;
-                    }
-                    _ => {
-                        return Err(adapter_error(
-                            "obs.unexpected_message",
-                            "OBS sent an unexpected message while waiting for a request response",
+    fn request_type_and_data(
+        command: &IntegrationCommand,
+    ) -> Result<(&'static str, Value), IntegrationError> {
+        match command.capability().as_str() {
+            "scene.list.read" => Ok(("GetSceneList", json!({}))),
+            "scene.switch" => {
+                let scene_name = command
+                    .input()
+                    .get("scene_name")
+                    .and_then(Value::as_str)
+                    .filter(|name| !name.trim().is_empty())
+                    .ok_or_else(|| {
+                        adapter_error(
+                            "obs.invalid_scene_name",
+                            "scene.switch requires a non-empty scene_name string",
                             false,
-                        ));
-                    }
-                }
+                        )
+                    })?;
+                Ok(("SetCurrentProgramScene", json!({"sceneName": scene_name})))
             }
-        };
-
-        self.events.extend(received_events);
-        Ok(output)
+            _ => Err(adapter_error(
+                "obs.unsupported_capability",
+                "OBS adapter does not implement this capability",
+                false,
+            )),
+        }
     }
 }
 
@@ -215,40 +186,85 @@ impl IntegrationAdapter for ObsAdapter {
 
     fn state(&self) -> IntegrationState {
         self.state
+            .lock()
+            .map(|state| *state)
+            .unwrap_or(IntegrationState::Failed)
     }
 
     fn start(&mut self, context: IntegrationContext) -> Result<(), IntegrationError> {
-        if self.state != IntegrationState::Stopped {
+        if self.state() != IntegrationState::Stopped {
             return Err(adapter_error(
                 "obs.invalid_state",
                 "OBS adapter can only be started from the stopped state",
                 false,
             ));
         }
-        self.state = IntegrationState::Starting;
-        self.workspace_id = Some(context.workspace_id());
-        match self.connect_and_identify() {
-            Ok(socket) => {
-                self.socket = Some(socket);
-                self.state = IntegrationState::Ready;
-                Ok(())
-            }
+        self.set_state(IntegrationState::Starting);
+        let socket = match self.connect_and_identify() {
+            Ok(socket) => socket,
             Err(error) => {
-                self.state = IntegrationState::Failed;
-                self.workspace_id = None;
-                Err(error)
+                self.set_state(IntegrationState::Failed);
+                return Err(error);
             }
-        }
+        };
+
+        let (command_sender, command_receiver) = mpsc::channel();
+        let (event_sender, event_receiver) = mpsc::channel();
+        let state = Arc::clone(&self.state);
+        let workspace_id = context.workspace_id();
+        let worker = match thread::Builder::new()
+            .name("roktan-obs-events".into())
+            .spawn(move || {
+                run_worker(
+                    socket,
+                    workspace_id,
+                    command_receiver,
+                    event_sender,
+                    state,
+                );
+            }) {
+            Ok(worker) => worker,
+            Err(error) => {
+                self.set_state(IntegrationState::Failed);
+                return Err(adapter_error(
+                    "obs.worker_start_failed",
+                    &error.to_string(),
+                    true,
+                ));
+            }
+        };
+
+        self.command_sender = Some(command_sender);
+        self.event_receiver = Some(Mutex::new(event_receiver));
+        self.worker = Some(worker);
+        self.set_state(IntegrationState::Ready);
+        Ok(())
     }
 
     fn stop(&mut self) -> Result<(), IntegrationError> {
-        self.state = IntegrationState::Stopping;
-        if let Some(mut socket) = self.socket.take() {
-            let _ = socket.close(None);
+        if self.state() == IntegrationState::Stopped {
+            return Ok(());
         }
-        self.workspace_id = None;
-        self.events.clear();
-        self.state = IntegrationState::Stopped;
+        self.set_state(IntegrationState::Stopping);
+
+        if let Some(sender) = self.command_sender.take() {
+            let (ack_sender, ack_receiver) = mpsc::channel();
+            let _ = sender.send(WorkerCommand::Stop(ack_sender));
+            let _ = ack_receiver.recv_timeout(COMMAND_TIMEOUT);
+        }
+        if let Some(worker) = self.worker.take() {
+            if worker.join().is_err() {
+                self.set_state(IntegrationState::Failed);
+                return Err(adapter_error(
+                    "obs.worker_panicked",
+                    "OBS event worker panicked",
+                    false,
+                ));
+            }
+        }
+
+        self.event_receiver = None;
+        self.set_state(IntegrationState::Stopped);
         Ok(())
     }
 
@@ -256,7 +272,7 @@ impl IntegrationAdapter for ObsAdapter {
         &mut self,
         command: IntegrationCommand,
     ) -> Result<IntegrationResponse, IntegrationError> {
-        if self.state != IntegrationState::Ready {
+        if self.state() != IntegrationState::Ready {
             return Err(adapter_error(
                 "obs.not_ready",
                 "OBS adapter is not ready",
@@ -264,33 +280,38 @@ impl IntegrationAdapter for ObsAdapter {
             ));
         }
 
-        let (request_type, request_data) = match command.capability().as_str() {
-            "scene.list.read" => ("GetSceneList", json!({})),
-            "scene.switch" => {
-                let scene_name = command
-                    .input()
-                    .get("scene_name")
-                    .and_then(Value::as_str)
-                    .filter(|name| !name.trim().is_empty())
-                    .ok_or_else(|| {
-                        adapter_error(
-                            "obs.invalid_scene_name",
-                            "scene.switch requires a non-empty scene_name string",
-                            false,
-                        )
-                    })?;
-                ("SetCurrentProgramScene", json!({"sceneName": scene_name}))
-            }
-            _ => {
+        let (request_type, request_data) = Self::request_type_and_data(&command)?;
+        let sender = self.command_sender.as_ref().ok_or_else(|| {
+            adapter_error("obs.worker_unavailable", "OBS event worker is unavailable", true)
+        })?;
+        let (response_sender, response_receiver) = mpsc::channel();
+        sender
+            .send(WorkerCommand::Execute {
+                request_type: request_type.into(),
+                request_data,
+                request_id: command.request_id(),
+                response: response_sender,
+            })
+            .map_err(|error| adapter_error("obs.worker_unavailable", &error.to_string(), true))?;
+
+        let output = match response_receiver.recv_timeout(COMMAND_TIMEOUT) {
+            Ok(result) => result?,
+            Err(RecvTimeoutError::Timeout) => {
                 return Err(adapter_error(
-                    "obs.unsupported_capability",
-                    "OBS adapter does not implement this capability",
-                    false,
+                    "obs.request_timeout",
+                    "OBS did not respond before the command deadline",
+                    true,
+                ));
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(adapter_error(
+                    "obs.worker_unavailable",
+                    "OBS event worker stopped before responding",
+                    true,
                 ));
             }
         };
 
-        let output = self.execute_request(request_type, request_data, command.request_id())?;
         let output = if request_type == "GetSceneList" {
             let response = crate::ObsRequestResponse {
                 request_type: request_type.into(),
@@ -313,6 +334,151 @@ impl IntegrationAdapter for ObsAdapter {
         };
 
         Ok(IntegrationResponse::new(command.request_id(), output))
+    }
+
+    fn drain_events(&mut self) -> Vec<EventEnvelope> {
+        ObsAdapter::drain_events(self)
+    }
+}
+
+fn run_worker(
+    mut socket: ObsSocket,
+    workspace_id: Id,
+    command_receiver: Receiver<WorkerCommand>,
+    event_sender: Sender<EventEnvelope>,
+    state: Arc<Mutex<IntegrationState>>,
+) {
+    if set_socket_timeouts(&mut socket, EVENT_POLL_INTERVAL, IO_TIMEOUT).is_err() {
+        set_shared_state(&state, IntegrationState::Failed);
+        return;
+    }
+
+    loop {
+        match command_receiver.try_recv() {
+            Ok(WorkerCommand::Execute {
+                request_type,
+                request_data,
+                request_id,
+                response,
+            }) => {
+                let result = execute_request_on_worker(
+                    &mut socket,
+                    &request_type,
+                    request_data,
+                    request_id,
+                    workspace_id,
+                    &event_sender,
+                );
+                let disconnected = result.as_ref().err().is_some_and(|error| {
+                    matches!(
+                        error.code(),
+                        "obs.websocket_io" | "obs.connection_closed" | "obs.request_timeout"
+                    )
+                });
+                let _ = response.send(result);
+                if disconnected {
+                    set_shared_state(&state, IntegrationState::Failed);
+                    return;
+                }
+            }
+            Ok(WorkerCommand::Stop(acknowledge)) => {
+                let _ = socket.close(None);
+                set_shared_state(&state, IntegrationState::Stopped);
+                let _ = acknowledge.send(());
+                return;
+            }
+            Err(TryRecvError::Disconnected) => {
+                let _ = socket.close(None);
+                set_shared_state(&state, IntegrationState::Stopped);
+                return;
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+
+        match try_read_protocol_message(&mut socket) {
+            Ok(Some(message)) if message.op == 5 => {
+                match normalize_event_now(&message, workspace_id) {
+                    Ok(Some(event)) => {
+                        if event_sender.send(event).is_err() {
+                            set_shared_state(&state, IntegrationState::Stopped);
+                            return;
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(_) => set_shared_state(&state, IntegrationState::Degraded),
+                }
+            }
+            Ok(Some(_)) => set_shared_state(&state, IntegrationState::Degraded),
+            Ok(None) => {}
+            Err(_) => {
+                set_shared_state(&state, IntegrationState::Failed);
+                return;
+            }
+        }
+    }
+}
+
+fn execute_request_on_worker(
+    socket: &mut ObsSocket,
+    request_type: &str,
+    request_data: Value,
+    request_id: Id,
+    workspace_id: Id,
+    event_sender: &Sender<EventEnvelope>,
+) -> Result<Value, IntegrationError> {
+    let request_id_text = request_id.to_string();
+    let request = build_request(request_type, &request_id_text, request_data)
+        .map_err(|error| protocol_error("obs.invalid_request", error))?;
+    write_protocol_message(socket, &request)?;
+
+    loop {
+        let message = read_protocol_message(socket)?;
+        match message.op {
+            5 => {
+                if let Some(event) = normalize_event_now(&message, workspace_id)? {
+                    event_sender.send(event).map_err(|error| {
+                        adapter_error("obs.event_consumer_gone", &error.to_string(), false)
+                    })?;
+                }
+            }
+            7 => {
+                let response = parse_request_response(&message)
+                    .map_err(|error| protocol_error("obs.invalid_response", error))?;
+                if response.request_id != request_id_text {
+                    return Err(adapter_error(
+                        "obs.mismatched_request_id",
+                        "OBS returned a response for a different request",
+                        false,
+                    ));
+                }
+                if response.request_type != request_type {
+                    return Err(adapter_error(
+                        "obs.mismatched_request_type",
+                        "OBS returned a response for a different request type",
+                        false,
+                    ));
+                }
+                if !response.success {
+                    return Err(adapter_error(
+                        "obs.request_failed",
+                        &format!(
+                            "OBS request failed ({}): {}",
+                            response.code,
+                            response.comment.unwrap_or_default()
+                        ),
+                        false,
+                    ));
+                }
+                return Ok(response.response_data);
+            }
+            _ => {
+                return Err(adapter_error(
+                    "obs.unexpected_message",
+                    "OBS sent an unexpected message while waiting for a request response",
+                    false,
+                ));
+            }
+        }
     }
 }
 
@@ -363,6 +529,49 @@ fn read_protocol_message(socket: &mut ObsSocket) -> Result<ObsMessage, Integrati
     }
 }
 
+fn try_read_protocol_message(
+    socket: &mut ObsSocket,
+) -> Result<Option<ObsMessage>, IntegrationError> {
+    loop {
+        match socket.read() {
+            Ok(Message::Text(text)) => {
+                return parse_message(text.as_str())
+                    .map(Some)
+                    .map_err(|error| protocol_error("obs.invalid_message", error));
+            }
+            Ok(Message::Ping(payload)) => socket
+                .send(Message::Pong(payload))
+                .map_err(|error| adapter_error("obs.websocket_io", &error.to_string(), true))?,
+            Ok(Message::Pong(_)) | Ok(Message::Frame(_)) => {}
+            Ok(Message::Close(_)) => {
+                return Err(adapter_error(
+                    "obs.connection_closed",
+                    "OBS closed the WebSocket connection",
+                    true,
+                ));
+            }
+            Ok(Message::Binary(_)) => {
+                return Err(adapter_error(
+                    "obs.unsupported_frame",
+                    "OBS sent a binary frame while JSON text mode is active",
+                    false,
+                ));
+            }
+            Err(tungstenite::Error::Io(error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(error) => {
+                return Err(adapter_error("obs.websocket_io", &error.to_string(), true));
+            }
+        }
+    }
+}
+
 fn write_protocol_message(
     socket: &mut ObsSocket,
     message: &ObsMessage,
@@ -374,22 +583,32 @@ fn write_protocol_message(
         .map_err(|error| adapter_error("obs.websocket_io", &error.to_string(), true))
 }
 
-fn set_socket_timeouts(socket: &mut ObsSocket) -> Result<(), IntegrationError> {
+fn set_socket_timeouts(
+    socket: &mut ObsSocket,
+    read_timeout: Duration,
+    write_timeout: Duration,
+) -> Result<(), IntegrationError> {
     let stream = socket.get_mut();
     let result = (|| -> std::io::Result<()> {
         match stream {
             MaybeTlsStream::Plain(stream) => {
-                stream.set_read_timeout(Some(IO_TIMEOUT))?;
-                stream.set_write_timeout(Some(IO_TIMEOUT))
+                stream.set_read_timeout(Some(read_timeout))?;
+                stream.set_write_timeout(Some(write_timeout))
             }
             MaybeTlsStream::Rustls(stream) => {
-                stream.get_ref().set_read_timeout(Some(IO_TIMEOUT))?;
-                stream.get_ref().set_write_timeout(Some(IO_TIMEOUT))
+                stream.get_ref().set_read_timeout(Some(read_timeout))?;
+                stream.get_ref().set_write_timeout(Some(write_timeout))
             }
             _ => Ok(()),
         }
     })();
     result.map_err(|error| adapter_error("obs.timeout_setup_failed", &error.to_string(), false))
+}
+
+fn set_shared_state(state: &Mutex<IntegrationState>, next: IntegrationState) {
+    if let Ok(mut state) = state.lock() {
+        *state = next;
+    }
 }
 
 fn adapter_error(code: &str, message: &str, retryable: bool) -> IntegrationError {
