@@ -169,9 +169,15 @@ pub enum RuntimeError {
     #[error("integration advertises duplicate capabilities: {0}")]
     DuplicateCapability(String),
     #[error("capability {capability} is not advertised by {integration_id}")]
-    CapabilityNotGranted { integration_id: String, capability: String },
+    CapabilityNotGranted {
+        integration_id: String,
+        capability: String,
+    },
     #[error("integration {integration_id} is not ready: {state:?}")]
-    NotReady { integration_id: String, state: IntegrationState },
+    NotReady {
+        integration_id: String,
+        state: IntegrationState,
+    },
     #[error("integration adapter panicked: {0}")]
     AdapterPanicked(String),
     #[error("integration returned a mismatched request id: {0}")]
