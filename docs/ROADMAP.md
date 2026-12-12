@@ -11,10 +11,8 @@ Deliverables:
 - Desktop shell prototype.
 - Rust core host proof of concept.
 - SQLite persistence and migration proof.
-- OBS connection spike.
-- Event normalization prototype.
-- Packaging and signing investigation.
-- Threat model for plugin and remote-control boundaries.
+- OBS connection spike and event normalization.
+- Packaging/signing investigation and plugin threat model.
 
 Exit criteria:
 - Key technical risks documented with evidence.
@@ -29,7 +27,7 @@ Deliverables:
 - Desktop navigation and settings.
 - Core command/query boundary.
 - Integration adapter contracts and capability identifiers.
-- Integration registry, lifecycle supervision, and health reporting.
+- Integration registry, lifecycle supervision, panic isolation, and health reporting.
 - OBS connection and health status.
 - Stream status and scene listing/control where supported.
 - SQLite event journal with ordered checkpoint reads.
@@ -47,9 +45,8 @@ Acceptance:
 ## Phase 2 — Live Experience
 
 Deliverables:
-- Live control room.
-- Stream profiles and readiness checks.
-- Chat integration for supported providers.
+- Live control room and stream readiness checks.
+- Chat integrations for supported providers.
 - Recording references and event markers.
 - Initial avatar adapter contracts.
 - Basic automation triggers and safe actions.
@@ -57,7 +54,7 @@ Deliverables:
 Acceptance:
 - A creator can prepare and monitor a supported live session.
 - Live state is not represented as current when stale or unknown.
-- Chat/provider outages are isolated from stream controls.
+- Provider outages are isolated from stream controls.
 - Automation can be paused and inspected.
 
 ## Phase 3 — Creator Workflow
@@ -67,56 +64,45 @@ Deliverables:
 - Session-to-recording relationships.
 - Highlight review and clip metadata.
 - Export/handoff workflows.
-- Project and task management.
-- Initial Insights views with source definitions.
+- Project/task management and source-aware insights.
 
 Acceptance:
-- A recording can be traced to its source session.
-- A clip can be traced to its recording and source range.
+- Recordings and clips retain source provenance.
 - Export does not destroy or overwrite source material.
 - Analytics show source, time range, and known data gaps.
 
 ## Phase 4 — Intelligence and Advanced Automation
 
 Deliverables:
-- Context retrieval with permission filtering.
-- Provider abstraction for local/cloud models.
-- Planning and tool gateway.
-- Risk-tiered confirmation.
-- Outcome verification.
-- Workflow editor, dry run, execution history.
+- Permission-filtered context retrieval.
+- Local/cloud model provider abstraction.
+- Planning, tool gateway, risk-tiered confirmation, and verification.
+- Workflow editor, dry run, and execution history.
 
 Acceptance:
 - AI cannot bypass normal authorization.
 - Untrusted chat/plugin content cannot override policy.
 - External publication requires human confirmation.
-- A tool action is reported successful only after verification.
+- Tool actions are reported successful only after verification.
 - AI/provider outage leaves core functionality usable.
 
 ## Phase 5 — Web and Collaboration
 
 Deliverables:
-- Web workspace.
-- Team membership and roles.
-- Project collaboration.
-- Remote synchronization.
-- Audit and access management.
+- Web workspace, team roles, collaboration, remote synchronization, audit.
 
 Acceptance:
 - Local work remains usable during network outage.
-- Conflicts have documented domain-specific resolution.
+- Conflicts have domain-specific resolution.
 - Revoked members lose access according to defined propagation rules.
 - Sync status and errors are visible.
 
 ## Phase 6 — Mobile and Ecosystem
 
 Deliverables:
-- Mobile companion.
-- Secure device pairing.
+- Mobile companion and secure device pairing.
 - Remote status and approved controls.
-- Plugin SDK and developer tools.
-- Sandboxed plugin runtime.
-- Plugin catalog and compatibility metadata.
+- Plugin SDK, sandbox runtime, and catalog.
 
 Acceptance:
 - Pairing is explicit and revocable.
@@ -126,27 +112,12 @@ Acceptance:
 
 ## 2. Cross-phase quality gates
 
-Every release must consider:
-- Unit, integration, contract, and end-to-end tests.
-- Failure injection and restart recovery.
-- Database migration and export compatibility.
-- Security and permission review.
-- Performance and resource measurements.
-- Accessibility and localization readiness.
-- Packaging, signing, and update recovery.
-- Documentation for user-visible behavior.
+Every release must consider tests, failure/restart recovery, migration/export compatibility, security review, performance, accessibility, localization, packaging, and user-facing documentation.
 
 ## 3. MVP definition
 
-MVP is reached when Phase 1 acceptance criteria are met and a creator can reliably use Roktan as a local companion to an existing OBS-based workflow. The MVP does not require AI, a marketplace, a native video editor, or all platform clients.
+MVP is reached when Phase 1 acceptance criteria are met and a creator can reliably use Roktan as a local companion to an existing OBS-based workflow. AI, a marketplace, a native video editor, and all platform clients are not MVP requirements.
 
-## 4. Prioritization rule
+## 4. Prioritization
 
-Prioritize work by:
-1. Live reliability and user trust.
-2. Core data and integration contracts.
-3. A complete end-to-end creator workflow.
-4. Extensibility and ecosystem readiness.
-5. Convenience and breadth.
-
-Do not add feature breadth at the expense of reliability, security, or data portability.
+Prioritize live reliability and trust, core data/integration contracts, complete creator workflows, extensibility, then convenience. Do not trade reliability, security, or data portability for feature breadth.

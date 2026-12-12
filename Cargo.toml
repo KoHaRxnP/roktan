@@ -7,6 +7,7 @@ members = [
     "crates/roktan-application",
     "crates/roktan-storage",
     "crates/roktan-integration",
+    "crates/roktan-runtime",
 ]
 
 [workspace.package]

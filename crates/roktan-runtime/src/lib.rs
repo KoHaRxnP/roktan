@@ -1,0 +1,281 @@
+//! In-process lifecycle and command supervision for integration adapters.
+
+use roktan_core::Id;
+use roktan_integration::{
+    Capability, IntegrationAdapter, IntegrationCommand, IntegrationContext,
+    IntegrationDescriptor, IntegrationError, IntegrationResponse, IntegrationState,
+};
+use std::{
+    collections::{BTreeMap, HashSet},
+    panic::{catch_unwind, AssertUnwindSafe},
+    sync::{Arc, Mutex},
+};
+use thiserror::Error;
+
+type SharedAdapter = Arc<Mutex<Box<dyn IntegrationAdapter>>>;
+
+struct Entry {
+    descriptor: IntegrationDescriptor,
+    capabilities: Vec<Capability>,
+    adapter: SharedAdapter,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IntegrationSnapshot {
+    pub descriptor: IntegrationDescriptor,
+    pub capabilities: Vec<Capability>,
+    pub state: IntegrationState,
+}
+
+#[derive(Default)]
+pub struct IntegrationRuntime {
+    entries: Mutex<BTreeMap<String, Entry>>,
+}
+
+impl IntegrationRuntime {
+    pub fn new() -> Self { Self::default() }
+
+    pub fn register(
+        &self,
+        adapter: Box<dyn IntegrationAdapter>,
+    ) -> Result<IntegrationDescriptor, RuntimeError> {
+        let descriptor = adapter.descriptor().clone();
+        let capabilities = adapter.capabilities().to_vec();
+        let mut unique = HashSet::new();
+        if capabilities.iter().any(|item| !unique.insert(item.clone())) {
+            return Err(RuntimeError::DuplicateCapability(descriptor.id().to_owned()));
+        }
+
+        let mut entries = self.entries.lock().map_err(|_| RuntimeError::LockPoisoned)?;
+        if entries.contains_key(descriptor.id()) {
+            return Err(RuntimeError::AlreadyRegistered(descriptor.id().to_owned()));
+        }
+        entries.insert(
+            descriptor.id().to_owned(),
+            Entry {
+                descriptor: descriptor.clone(),
+                capabilities,
+                adapter: Arc::new(Mutex::new(adapter)),
+            },
+        );
+        Ok(descriptor)
+    }
+
+    pub fn start(&self, id: &str, workspace_id: Id) -> Result<(), RuntimeError> {
+        let adapter = self.adapter(id)?;
+        let mut adapter = adapter.lock().map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        self.call_adapter(id, catch_unwind(AssertUnwindSafe(|| {
+            adapter.start(IntegrationContext::new(workspace_id))
+        })))
+    }
+
+    pub fn stop(&self, id: &str) -> Result<(), RuntimeError> {
+        let adapter = self.adapter(id)?;
+        let mut adapter = adapter.lock().map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        self.call_adapter(id, catch_unwind(AssertUnwindSafe(|| adapter.stop())))
+    }
+
+    pub fn execute(
+        &self,
+        id: &str,
+        command: IntegrationCommand,
+    ) -> Result<IntegrationResponse, RuntimeError> {
+        let (capabilities, adapter) = self.entry(id)?;
+        if !capabilities.contains(command.capability()) {
+            return Err(RuntimeError::CapabilityNotGranted {
+                integration_id: id.into(),
+                capability: command.capability().as_str().into(),
+            });
+        }
+
+        let mut adapter = adapter.lock().map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        let state = catch_unwind(AssertUnwindSafe(|| adapter.state()))
+            .map_err(|_| RuntimeError::AdapterPanicked(id.into()))?;
+        if state != IntegrationState::Ready {
+            return Err(RuntimeError::NotReady { integration_id: id.into(), state });
+        }
+
+        let request_id = command.request_id();
+        let response = match catch_unwind(AssertUnwindSafe(|| adapter.execute(command))) {
+            Ok(result) => result.map_err(|source| RuntimeError::Adapter {
+                integration_id: id.into(),
+                source,
+            })?,
+            Err(_) => return Err(RuntimeError::AdapterPanicked(id.into())),
+        };
+        if response.request_id() != request_id {
+            return Err(RuntimeError::MismatchedRequestId(id.into()));
+        }
+        Ok(response)
+    }
+
+    pub fn snapshot(&self, id: &str) -> Result<IntegrationSnapshot, RuntimeError> {
+        let (descriptor, capabilities, adapter) = self.snapshot_entry(id)?;
+        let adapter = adapter.lock().map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        let state = catch_unwind(AssertUnwindSafe(|| adapter.state()))
+            .map_err(|_| RuntimeError::AdapterPanicked(id.into()))?;
+        Ok(IntegrationSnapshot { descriptor, capabilities, state })
+    }
+
+    fn call_adapter(
+        &self,
+        id: &str,
+        result: Result<Result<(), IntegrationError>, Box<dyn std::any::Any + Send>>,
+    ) -> Result<(), RuntimeError> {
+        match result {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(source)) => Err(RuntimeError::Adapter {
+                integration_id: id.into(),
+                source,
+            }),
+            Err(_) => Err(RuntimeError::AdapterPanicked(id.into())),
+        }
+    }
+
+    fn adapter(&self, id: &str) -> Result<SharedAdapter, RuntimeError> {
+        self.entry(id).map(|(_, adapter)| adapter)
+    }
+
+    fn entry(&self, id: &str) -> Result<(Vec<Capability>, SharedAdapter), RuntimeError> {
+        let entries = self.entries.lock().map_err(|_| RuntimeError::LockPoisoned)?;
+        let entry = entries.get(id).ok_or_else(|| RuntimeError::NotFound(id.into()))?;
+        Ok((entry.capabilities.clone(), Arc::clone(&entry.adapter)))
+    }
+
+    fn snapshot_entry(
+        &self,
+        id: &str,
+    ) -> Result<(IntegrationDescriptor, Vec<Capability>, SharedAdapter), RuntimeError> {
+        let entries = self.entries.lock().map_err(|_| RuntimeError::LockPoisoned)?;
+        let entry = entries.get(id).ok_or_else(|| RuntimeError::NotFound(id.into()))?;
+        Ok((
+            entry.descriptor.clone(),
+            entry.capabilities.clone(),
+            Arc::clone(&entry.adapter),
+        ))
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum RuntimeError {
+    #[error("integration registry lock was poisoned")]
+    LockPoisoned,
+    #[error("integration adapter lock was poisoned: {0}")]
+    AdapterLockPoisoned(String),
+    #[error("integration is not registered: {0}")]
+    NotFound(String),
+    #[error("integration is already registered: {0}")]
+    AlreadyRegistered(String),
+    #[error("integration advertises duplicate capabilities: {0}")]
+    DuplicateCapability(String),
+    #[error("capability {capability} is not advertised by {integration_id}")]
+    CapabilityNotGranted { integration_id: String, capability: String },
+    #[error("integration {integration_id} is not ready: {state:?}")]
+    NotReady { integration_id: String, state: IntegrationState },
+    #[error("integration adapter panicked: {0}")]
+    AdapterPanicked(String),
+    #[error("integration returned a mismatched request id: {0}")]
+    MismatchedRequestId(String),
+    #[error("integration adapter failed ({integration_id}): {source}")]
+    Adapter {
+        integration_id: String,
+        #[source]
+        source: IntegrationError,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    struct FakeAdapter {
+        descriptor: IntegrationDescriptor,
+        capabilities: Vec<Capability>,
+        state: IntegrationState,
+    }
+
+    impl FakeAdapter {
+        fn new() -> Self {
+            Self {
+                descriptor: IntegrationDescriptor::new("test.fake", "Fake", 1).unwrap(),
+                capabilities: vec![Capability::new("scene.list.read").unwrap()],
+                state: IntegrationState::Stopped,
+            }
+        }
+    }
+
+    impl IntegrationAdapter for FakeAdapter {
+        fn descriptor(&self) -> &IntegrationDescriptor { &self.descriptor }
+        fn capabilities(&self) -> &[Capability] { &self.capabilities }
+        fn state(&self) -> IntegrationState { self.state }
+
+        fn start(&mut self, _: IntegrationContext) -> Result<(), IntegrationError> {
+            self.state = IntegrationState::Ready;
+            Ok(())
+        }
+
+        fn stop(&mut self) -> Result<(), IntegrationError> {
+            self.state = IntegrationState::Stopped;
+            Ok(())
+        }
+
+        fn execute(&mut self, command: IntegrationCommand) -> Result<IntegrationResponse, IntegrationError> {
+            Ok(IntegrationResponse::new(command.request_id(), json!({"ok": true})))
+        }
+    }
+
+    #[test]
+    fn lifecycle_and_command_execution_work() {
+        let runtime = IntegrationRuntime::new();
+        runtime.register(Box::new(FakeAdapter::new())).unwrap();
+        assert_eq!(runtime.snapshot("test.fake").unwrap().state, IntegrationState::Stopped);
+        runtime.start("test.fake", Id::new()).unwrap();
+        let command = IntegrationCommand::new(
+            Id::new(),
+            Capability::new("scene.list.read").unwrap(),
+            json!({}),
+        );
+        assert_eq!(
+            runtime.execute("test.fake", command).unwrap().output(),
+            &json!({"ok": true})
+        );
+        runtime.stop("test.fake").unwrap();
+        assert_eq!(runtime.snapshot("test.fake").unwrap().state, IntegrationState::Stopped);
+    }
+
+    #[test]
+    fn capability_and_lifecycle_are_enforced() {
+        let runtime = IntegrationRuntime::new();
+        runtime.register(Box::new(FakeAdapter::new())).unwrap();
+        let command = IntegrationCommand::new(
+            Id::new(),
+            Capability::new("scene.list.read").unwrap(),
+            json!({}),
+        );
+        assert!(matches!(
+            runtime.execute("test.fake", command),
+            Err(RuntimeError::NotReady { .. })
+        ));
+        runtime.start("test.fake", Id::new()).unwrap();
+        let command = IntegrationCommand::new(
+            Id::new(),
+            Capability::new("scene.switch").unwrap(),
+            json!({}),
+        );
+        assert!(matches!(
+            runtime.execute("test.fake", command),
+            Err(RuntimeError::CapabilityNotGranted { .. })
+        ));
+    }
+
+    #[test]
+    fn duplicate_registration_is_rejected() {
+        let runtime = IntegrationRuntime::new();
+        runtime.register(Box::new(FakeAdapter::new())).unwrap();
+        assert!(matches!(
+            runtime.register(Box::new(FakeAdapter::new())),
+            Err(RuntimeError::AlreadyRegistered(_))
+        ));
+    }
+}
