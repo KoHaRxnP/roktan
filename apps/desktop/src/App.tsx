@@ -1,0 +1,131 @@
+import { useEffect, useState } from "react";
+
+type RuntimeStatus = "checking" | "connected" | "disconnected";
+
+type Scene = {
+  sceneName: string;
+  sceneIndex: number;
+};
+
+type DesktopBridge = {
+  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
+};
+
+declare global {
+  interface Window {
+    __TAURI__?: {
+      core?: DesktopBridge;
+    };
+  }
+}
+
+function bridge(): DesktopBridge | undefined {
+  return window.__TAURI__?.core;
+}
+
+export default function App() {
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>("checking");
+  const [scenes, setScenes] = useState<Scene[]>([]);
+  const [activeScene, setActiveScene] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const api = bridge();
+    if (!api) {
+      setRuntimeStatus("disconnected");
+      return;
+    }
+
+    api.invoke<{ connected: boolean }>("get_obs_status")
+      .then((status) => setRuntimeStatus(status.connected ? "connected" : "disconnected"))
+      .catch((reason: unknown) => {
+        setRuntimeStatus("disconnected");
+        setError(reason instanceof Error ? reason.message : String(reason));
+      });
+  }, []);
+
+  async function refreshScenes() {
+    const api = bridge();
+    if (!api) return;
+    setError("");
+    try {
+      const result = await api.invoke<{ scenes: Scene[]; currentProgramSceneName: string }>(
+        "list_obs_scenes",
+      );
+      setScenes(result.scenes);
+      setActiveScene(result.currentProgramSceneName);
+      setRuntimeStatus("connected");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  async function selectScene(sceneName: string) {
+    const api = bridge();
+    if (!api) return;
+    setError("");
+    try {
+      await api.invoke("switch_obs_scene", { sceneName });
+      setActiveScene(sceneName);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  const connected = runtimeStatus === "connected";
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-mark">R</span><span>roktan</span></div>
+        <div className="workspace-switcher"><span className="workspace-dot" /> Personal workspace <span className="chevron">⌄</span></div>
+        <nav aria-label="Main navigation">
+          <p className="nav-label">WORKSPACE</p>
+          <a className="nav-item selected" href="#overview"><span>◫</span> Overview</a>
+          <a className="nav-item" href="#live"><span>◉</span> Live control</a>
+          <a className="nav-item" href="#events"><span>≋</span> Event timeline</a>
+          <a className="nav-item" href="#automations"><span>⌘</span> Automations <small>SOON</small></a>
+          <p className="nav-label integrations-label">CONNECTIONS</p>
+          <a className="nav-item" href="#obs"><span className="obs-icon">◉</span> OBS Studio</a>
+          <a className="nav-item" href="#plugins"><span>＋</span> Integrations</a>
+        </nav>
+        <div className="sidebar-bottom"><div className="avatar">K</div><div><strong>Local profile</strong><small>Personal workspace</small></div><span className="more">···</span></div>
+      </aside>
+
+      <main className="main">
+        <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="slash">/</span><strong>Overview</strong></div><div className="topbar-right"><span className="local-badge"><i /> LOCAL MODE</span><button className="icon-button" aria-label="Settings">⚙</button></div></header>
+        <section className="content">
+          <div className="page-heading"><div><p className="eyebrow">CREATOR WORKSPACE</p><h1>Good evening.</h1><p className="subtitle">Your production workspace, in one place.</p></div><div className="date-chip">SATURDAY, DEC 12</div></div>
+
+          <section className="status-card" aria-label="OBS connection status">
+            <div className="status-main"><div className="integration-logo">◉</div><div><p className="card-kicker">INTEGRATION STATUS</p><h2>OBS Studio</h2><p className="muted">Local WebSocket connection</p></div></div>
+            <div className="connection-state"><span className={connected ? "status-dot online" : "status-dot"} />{runtimeStatus === "checking" ? "Checking…" : connected ? "Connected" : "Not connected"}</div>
+            <div className="status-actions"><button className="button-secondary" onClick={refreshScenes} disabled={!connected}>Refresh scenes</button><span className="protocol-label">WEBSOCKET v5</span></div>
+          </section>
+
+          <div className="section-title"><div><h2>Live workspace</h2><p>Operate your connected tools without replacing them.</p></div><span className="section-tag">LOCAL-FIRST</span></div>
+          <div className="dashboard-grid">
+            <section className="panel scene-panel" id="live">
+              <div className="panel-header"><div><h3>Scene control</h3><p>Switch the active OBS program scene.</p></div><span className="panel-icon">▧</span></div>
+              {scenes.length > 0 ? <div className="scene-list">{scenes.map((scene) => <button key={scene.sceneName} className={activeScene === scene.sceneName ? "scene-row active" : "scene-row"} onClick={() => selectScene(scene.sceneName)}><span className="scene-thumb">▧</span><span>{scene.sceneName}</span>{activeScene === scene.sceneName && <span className="active-label">ON AIR</span>}</button>)}</div> : <div className="empty-state"><span className="empty-icon">▧</span><strong>No scene data yet</strong><p>Connect OBS and refresh to load your scenes.</p></div>}
+            </section>
+            <section className="panel activity-panel" id="events">
+              <div className="panel-header"><div><h3>Recent activity</h3><p>Events recorded by your workspace.</p></div><span className="panel-icon">≋</span></div>
+              <div className="empty-state"><span className="empty-icon">◷</span><strong>Nothing here yet</strong><p>Integration events will appear here as they arrive.</p></div>
+            </section>
+          </div>
+
+          <section className="panel integrations-panel" id="obs">
+            <div className="panel-header"><div><h3>Your connections</h3><p>Roktan works with the tools you already use.</p></div><button className="text-button">Manage connections ↗</button></div>
+            <div className="connection-row"><div className="connection-logo">◉</div><div className="connection-copy"><strong>OBS Studio</strong><small>Scenes and live production control</small></div><span className={connected ? "connection-pill ready" : "connection-pill"}>{connected ? "READY" : "NOT CONNECTED"}</span></div>
+            <div className="connection-row disabled-row"><div className="connection-logo generic">＋</div><div className="connection-copy"><strong>More integrations</strong><small>Chat, alerts, avatars and creator services</small></div><span className="connection-pill planned">PLANNED</span></div>
+          </section>
+
+          {error && <div className="error-banner" role="alert">{error}</div>}
+          {!bridge() && <div className="notice"><strong>Preview mode</strong><span>The desktop bridge is not attached yet. This interface is ready for the Tauri host integration; live controls activate when the native runtime is connected.</span></div>}
+          <footer>ROKTAN <span>·</span> CREATOR WORKSPACE <span className="footer-right">LOCAL DATA · PRIVATE BY DEFAULT</span></footer>
+        </section>
+      </main>
+    </div>
+  );
+}
