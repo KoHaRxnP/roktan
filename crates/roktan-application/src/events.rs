@@ -237,6 +237,7 @@ mod tests {
 
         fn read_after(
             &self,
+            _: Id,
             _: i64,
             _: usize,
         ) -> Result<Vec<EventJournalEntry>, WorkspaceRepositoryError> {
