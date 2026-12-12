@@ -206,9 +206,17 @@ mod tests {
     }
 
     impl IntegrationAdapter for FakeAdapter {
-        fn descriptor(&self) -> &IntegrationDescriptor { &self.descriptor }
-        fn capabilities(&self) -> &[Capability] { &self.capabilities }
-        fn state(&self) -> IntegrationState { self.state }
+        fn descriptor(&self) -> &IntegrationDescriptor {
+            &self.descriptor
+        }
+
+        fn capabilities(&self) -> &[Capability] {
+            &self.capabilities
+        }
+
+        fn state(&self) -> IntegrationState {
+            self.state
+        }
 
         fn start(&mut self, _: IntegrationContext) -> Result<(), IntegrationError> {
             self.state = IntegrationState::Ready;
