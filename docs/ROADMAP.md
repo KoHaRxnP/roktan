@@ -11,8 +11,8 @@ Deliverables:
 - Desktop shell prototype.
 - Rust core host proof of concept.
 - SQLite persistence and migration proof.
-- OBS WebSocket v5 protocol foundation: message validation, authentication handshake construction, request/response parsing, and event normalization.
-- Live OBS WebSocket transport and connection spike.
+- OBS WebSocket v5 protocol and synchronous adapter vertical slice: message validation, authentication handshake, live connection, scene listing, and scene switching.
+- Continuous OBS event ingestion, reconnection, and live-instance verification.
 - Packaging/signing investigation and plugin threat model.
 
 Exit criteria:
@@ -29,8 +29,8 @@ Deliverables:
 - Core command/query boundary.
 - Integration adapter contracts and capability identifiers.
 - Integration registry, lifecycle supervision, panic isolation, and health reporting.
-- OBS WebSocket connection, authentication, and health status.
-- Stream status and scene listing/control where supported.
+- OBS WebSocket health status and continuous event ingestion.
+- Stream status and scene listing/control where supported (initial synchronous scene-list and scene-switch support exists).
 - SQLite event journal with ordered checkpoint reads.
 - In-process event fan-out after durable ingestion.
 - Diagnostics and structured error handling.
@@ -122,3 +122,14 @@ MVP is reached when Phase 1 acceptance criteria are met and a creator can reliab
 ## 4. Prioritization
 
 Prioritize live reliability and trust, core data/integration contracts, complete creator workflows, extensibility, then convenience. Do not trade reliability, security, or data portability for feature breadth.
+
+
+## 5. Current implementation snapshot
+
+The Rust workspace currently includes an OBS WebSocket v5 adapter with synchronous connection and authentication, plus scene-list and program-scene-switch commands. Protocol and adapter unit tests run in CI.
+
+The following OBS work remains before treating the integration as production-ready:
+- Verify handshake and scene operations against a running OBS instance.
+- Move event reception to a continuously running, supervised event pump.
+- Hand normalized events to the durable event-ingestion path.
+- Define bounded connection establishment, reconnect/backoff, and stale-state behavior.

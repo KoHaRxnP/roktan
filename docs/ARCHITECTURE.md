@@ -140,11 +140,11 @@ sequenceDiagram
 
 The event journal is the durable record. The current Rust foundation provides a SQLite-backed journal with monotonically increasing insertion sequences and checkpoint reads, plus an in-process best-effort fan-out router. Event ingestion persists before notifying subscribers. A process crash between persistence and notification can therefore be recovered by replaying from a journal checkpoint. The in-process router is not a distributed delivery mechanism and does not claim exactly-once processing.
 
-### OBS protocol foundation
+### OBS adapter
 
-The `roktan-obs` crate currently implements the JSON message envelope, Hello/Identified validation, the OBS v5 SHA-256 authentication response, request construction and response validation, scene-list decoding, and normalization of selected OBS events into Roktan `EventEnvelope` values.
+The `roktan-obs` crate now includes a synchronous WebSocket v5 adapter. It performs the Hello → Identify → Identified handshake, supports the OBS SHA-256 challenge-response authentication flow, and implements the `scene.list.read` and `scene.switch` capabilities through `GetSceneList` and `SetCurrentProgramScene`. Socket read/write timeouts are applied after the WebSocket connection is established. OBS events encountered while waiting for a request response are normalized into Roktan `EventEnvelope` values and queued on the adapter.
 
-This is protocol logic only. A live WebSocket transport, connection lifecycle, timeout policy, reconnection behavior, and end-to-end OBS integration tests remain pending. Do not report OBS as connected until the transport has completed the Hello → Identify → Identified exchange.
+This is an initial vertical slice, not a complete live-event integration. There is not yet a continuously running event pump, event-journal handoff, automatic reconnection policy, or explicit timeout around the initial TCP/WebSocket connection. The adapter has passed workspace CI, but it has not yet been verified against a running OBS instance. Do not report the connection as healthy until the handshake succeeds against the actual server.
 
 ## 6. Failure isolation
 
