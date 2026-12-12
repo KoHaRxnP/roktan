@@ -167,23 +167,35 @@ impl EventJournal for SqliteStore {
             )
             .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
 
-        let existing = connection.query_row(
-            "SELECT sequence, workspace_id, event_type, schema_version,
-                    occurred_at_unix_ms, source, payload_json
-             FROM event_journal WHERE id = ?1",
-            [event.id().to_string()],
-            |row| Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, u16>(3)?,
-                row.get::<_, i64>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-            )),
-        ).map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+        let existing = connection
+            .query_row(
+                "SELECT sequence, workspace_id, event_type, schema_version,
+                        occurred_at_unix_ms, source, payload_json
+                 FROM event_journal WHERE id = ?1",
+                [event.id().to_string()],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, u16>(3)?,
+                        row.get::<_, i64>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, String>(6)?,
+                    ))
+                },
+            )
+            .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
 
-        let (sequence, workspace_id, event_type, schema_version, occurred_at, source, stored_payload) = existing;
+        let (
+            sequence,
+            workspace_id,
+            event_type,
+            schema_version,
+            occurred_at,
+            source,
+            stored_payload,
+        ) = existing;
         let matches = workspace_id == event.workspace_id().to_string()
             && event_type == event.event_type()
             && schema_version == event.schema_version()

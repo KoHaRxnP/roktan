@@ -87,7 +87,6 @@ pub enum IngestEventError {
     Router(#[from] EventRouterError),
 }
 
-
 /// Host-side port for reading and acknowledging events from an integration adapter.
 pub trait IntegrationEventSource: Send + Sync {
     fn pending_events(
@@ -112,7 +111,9 @@ pub struct IntegrationEventSourceError {
 impl IntegrationEventSourceError {
     #[must_use]
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into() }
+        Self {
+            message: message.into(),
+        }
     }
 }
 
@@ -132,7 +133,11 @@ where
 {
     #[must_use]
     pub fn new(journal: &'a J, source: &'a S, router: EventRouter) -> Self {
-        Self { journal, source, router }
+        Self {
+            journal,
+            source,
+            router,
+        }
     }
 
     pub fn execute(
@@ -151,7 +156,8 @@ where
 
         for event in pending {
             let result = IngestEvent::new(self.journal, self.router.clone()).execute(&event)?;
-            self.source.acknowledge_events(integration_id, &[event.id()])?;
+            self.source
+                .acknowledge_events(integration_id, &[event.id()])?;
             ingested += 1;
             last_sequence = Some(result.sequence());
             notified_subscribers += result.notified_subscribers();
@@ -174,11 +180,17 @@ pub struct IngestIntegrationEventsResult {
 
 impl IngestIntegrationEventsResult {
     #[must_use]
-    pub fn ingested(&self) -> usize { self.ingested }
+    pub fn ingested(&self) -> usize {
+        self.ingested
+    }
     #[must_use]
-    pub fn last_sequence(&self) -> Option<i64> { self.last_sequence }
+    pub fn last_sequence(&self) -> Option<i64> {
+        self.last_sequence
+    }
     #[must_use]
-    pub fn notified_subscribers(&self) -> usize { self.notified_subscribers }
+    pub fn notified_subscribers(&self) -> usize {
+        self.notified_subscribers
+    }
 }
 
 #[derive(Debug, Error)]

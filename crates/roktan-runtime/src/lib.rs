@@ -226,7 +226,6 @@ impl IntegrationRuntime {
     }
 }
 
-
 impl IntegrationEventSource for IntegrationRuntime {
     fn pending_events(
         &self,
