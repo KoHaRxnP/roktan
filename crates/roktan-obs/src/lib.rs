@@ -1,9 +1,9 @@
 //! OBS Studio obs-websocket v5 protocol primitives.
- //!
- //! This crate currently provides protocol validation, authentication, request
- //! construction, and event normalization. A live WebSocket transport is a
- //! separate implementation step; these primitives do not imply a connection
- //! to a running OBS instance.
+//!
+//! This crate currently provides protocol validation, authentication, request
+//! construction, and event normalization. A live WebSocket transport is a
+//! separate implementation step; these primitives do not imply a connection
+//! to a running OBS instance.
 
 mod protocol;
 
