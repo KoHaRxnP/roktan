@@ -1,0 +1,17 @@
+[package]
+name = "roktan-host"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+roktan-application = { path = "../roktan-application" }
+roktan-core = { path = "../roktan-core" }
+roktan-events = { path = "../roktan-events" }
+roktan-integration = { path = "../roktan-integration" }
+roktan-obs = { path = "../roktan-obs" }
+roktan-runtime = { path = "../roktan-runtime" }
+roktan-storage = { path = "../roktan-storage" }
+serde_json.workspace = true
+thiserror.workspace = true

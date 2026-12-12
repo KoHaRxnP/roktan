@@ -1,0 +1,275 @@
+//! Composition root for the local Roktan application runtime.
+//!
+//! The host connects the existing OBS adapter, integration runtime, event
+//! ingestion use case, and SQLite store. It deliberately delegates OBS
+//! protocol handling to the adapter instead of reimplementing it.
+
+use roktan_application::{
+    CreateWorkspace, CreateWorkspaceError, EventJournal, IngestIntegrationEvents,
+    IngestIntegrationEventsError, WorkspaceRepository, WorkspaceRepositoryError,
+};
+use roktan_core::Id;
+use roktan_events::{EventEnvelope, EventRouter, EventRouterError};
+use roktan_integration::{
+    Capability, IntegrationCommand, IntegrationContractError, IntegrationError, IntegrationState,
+};
+use roktan_obs::ObsAdapterConfig;
+use roktan_runtime::{IntegrationRuntime, IntegrationSnapshot, RuntimeError};
+use roktan_storage::{SqliteStore, SqliteStoreError};
+use serde_json::{json, Value};
+use std::{
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+use thiserror::Error;
+
+const OBS_INTEGRATION_ID: &str = "obs.core";
+const EVENT_BATCH_SIZE: usize = 64;
+const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Owns the local application services and supervises event ingestion.
+pub struct RoktanHost {
+    store: Arc<SqliteStore>,
+    workspace_id: Id,
+    runtime: Arc<IntegrationRuntime>,
+    router: EventRouter,
+    stop_requested: Arc<AtomicBool>,
+    ingestion_worker: Option<JoinHandle<()>>,
+    last_ingestion_error: Arc<Mutex<Option<String>>>,
+}
+
+impl RoktanHost {
+    /// Opens an existing workspace from a SQLite database.
+    pub fn open(
+        database_path: impl AsRef<Path>,
+        workspace_id: Id,
+        obs_config: ObsAdapterConfig,
+    ) -> Result<Self, HostError> {
+        let store = Arc::new(SqliteStore::open(database_path)?);
+        Self::new(store, workspace_id, obs_config)
+    }
+
+    /// Creates a first workspace in a database and returns its ready-to-start host.
+    pub fn create_workspace(
+        database_path: impl AsRef<Path>,
+        workspace_name: impl Into<String>,
+        obs_config: ObsAdapterConfig,
+    ) -> Result<(Self, roktan_domain::Workspace), HostError> {
+        let store = Arc::new(SqliteStore::open(database_path)?);
+        let workspace = CreateWorkspace::new(store.as_ref()).execute(workspace_name)?;
+        let host = Self::new(Arc::clone(&store), workspace.id(), obs_config)?;
+        Ok((host, workspace))
+    }
+
+    /// Composes the existing storage, runtime, and OBS adapter for one workspace.
+    pub fn new(
+        store: Arc<SqliteStore>,
+        workspace_id: Id,
+        obs_config: ObsAdapterConfig,
+    ) -> Result<Self, HostError> {
+        if store.get(workspace_id)?.is_none() {
+            return Err(HostError::WorkspaceNotFound(workspace_id));
+        }
+
+        let runtime = Arc::new(IntegrationRuntime::new());
+        let adapter = roktan_obs::ObsAdapter::new(obs_config)?;
+        runtime.register(Box::new(adapter))?;
+
+        Ok(Self {
+            store,
+            workspace_id,
+            runtime,
+            router: EventRouter::new(),
+            stop_requested: Arc::new(AtomicBool::new(false)),
+            ingestion_worker: None,
+            last_ingestion_error: Arc::new(Mutex::new(None)),
+        })
+    }
+
+    /// Starts OBS and the background event-ingestion loop.
+    pub fn start(&mut self) -> Result<(), HostError> {
+        if self.ingestion_worker.is_some() {
+            return Err(HostError::AlreadyStarted);
+        }
+
+        self.runtime.start(OBS_INTEGRATION_ID, self.workspace_id)?;
+        self.stop_requested.store(false, Ordering::Release);
+
+        let store = Arc::clone(&self.store);
+        let runtime = Arc::clone(&self.runtime);
+        let router = self.router.clone();
+        let stop_requested = Arc::clone(&self.stop_requested);
+        let last_error = Arc::clone(&self.last_ingestion_error);
+
+        let worker = thread::Builder::new()
+            .name("roktan-event-ingestion".into())
+            .spawn(move || {
+                let ingestion =
+                    IngestIntegrationEvents::new(store.as_ref(), runtime.as_ref(), router);
+                while !stop_requested.load(Ordering::Acquire) {
+                    match ingestion.execute(OBS_INTEGRATION_ID, EVENT_BATCH_SIZE) {
+                        Ok(_) => {
+                            if let Ok(mut last_error) = last_error.lock() {
+                                *last_error = None;
+                            }
+                        }
+                        Err(error) => {
+                            if let Ok(mut last_error) = last_error.lock() {
+                                *last_error = Some(error.to_string());
+                            }
+                        }
+                    }
+                    thread::sleep(EVENT_POLL_INTERVAL);
+                }
+            });
+
+        match worker {
+            Ok(worker) => {
+                self.ingestion_worker = Some(worker);
+                Ok(())
+            }
+            Err(error) => {
+                let _ = self.runtime.stop(OBS_INTEGRATION_ID);
+                Err(HostError::WorkerStart(error.to_string()))
+            }
+        }
+    }
+
+    /// Stops event ingestion before stopping the integration worker.
+    pub fn stop(&mut self) -> Result<(), HostError> {
+        self.stop_requested.store(true, Ordering::Release);
+        if let Some(worker) = self.ingestion_worker.take() {
+            if worker.join().is_err() {
+                let _ = self.runtime.stop(OBS_INTEGRATION_ID);
+                return Err(HostError::WorkerPanicked);
+            }
+            self.runtime.stop(OBS_INTEGRATION_ID)?;
+        }
+        Ok(())
+    }
+
+    /// Subscribes to newly ingested events. Historical events are read from the journal.
+    pub fn subscribe(&self) -> Result<std::sync::mpsc::Receiver<EventEnvelope>, HostError> {
+        Ok(self.router.subscribe()?)
+    }
+
+    /// Reads durable events after a journal sequence number.
+    pub fn read_events_after(
+        &self,
+        sequence: i64,
+        limit: usize,
+    ) -> Result<Vec<roktan_application::EventJournalEntry>, HostError> {
+        Ok(self.store.read_after(sequence, limit)?)
+    }
+
+    /// Returns the current OBS integration state and its declared capabilities.
+    pub fn obs_snapshot(&self) -> Result<IntegrationSnapshot, HostError> {
+        Ok(self.runtime.snapshot(OBS_INTEGRATION_ID)?)
+    }
+
+    /// Requests the current OBS scene list through the existing adapter.
+    pub fn list_scenes(&self) -> Result<Value, HostError> {
+        self.execute_obs("scene.list.read", json!({}))
+    }
+
+    /// Switches the OBS program scene through the existing adapter.
+    pub fn switch_scene(&self, scene_name: impl Into<String>) -> Result<Value, HostError> {
+        self.execute_obs("scene.switch", json!({ "scene_name": scene_name.into() }))
+    }
+
+    /// Returns the most recent background-ingestion error, if any.
+    pub fn last_ingestion_error(&self) -> Option<String> {
+        self.last_ingestion_error
+            .lock()
+            .ok()
+            .and_then(|error| error.clone())
+    }
+
+    pub fn workspace_id(&self) -> Id {
+        self.workspace_id
+    }
+
+    fn execute_obs(&self, capability: &str, input: Value) -> Result<Value, HostError> {
+        let capability = Capability::new(capability)?;
+        let command = IntegrationCommand::new(Id::new(), capability, input);
+        let response = self.runtime.execute(OBS_INTEGRATION_ID, command)?;
+        Ok(response.output().clone())
+    }
+}
+
+impl Drop for RoktanHost {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum HostError {
+    #[error(transparent)]
+    Storage(#[from] SqliteStoreError),
+    #[error(transparent)]
+    Workspace(#[from] WorkspaceRepositoryError),
+    #[error(transparent)]
+    CreateWorkspace(#[from] CreateWorkspaceError),
+    #[error(transparent)]
+    Runtime(#[from] RuntimeError),
+    #[error(transparent)]
+    Integration(#[from] IntegrationError),
+    #[error(transparent)]
+    IntegrationContract(#[from] IntegrationContractError),
+    #[error(transparent)]
+    EventRouter(#[from] EventRouterError),
+    #[error(transparent)]
+    EventIngestion(#[from] IngestIntegrationEventsError),
+    #[error("workspace does not exist: {0}")]
+    WorkspaceNotFound(Id),
+    #[error("Roktan host is already started")]
+    AlreadyStarted,
+    #[error("could not start event-ingestion worker: {0}")]
+    WorkerStart(String),
+    #[error("event-ingestion worker panicked")]
+    WorkerPanicked,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use roktan_application::WorkspaceRepository;
+    use roktan_domain::Workspace;
+
+    fn config() -> ObsAdapterConfig {
+        ObsAdapterConfig::new("ws://127.0.0.1:4455", None, 33).unwrap()
+    }
+
+    #[test]
+    fn host_requires_an_existing_workspace() {
+        let store = Arc::new(SqliteStore::in_memory().unwrap());
+        let result = RoktanHost::new(store, Id::new(), config());
+        assert!(matches!(result, Err(HostError::WorkspaceNotFound(_))));
+    }
+
+    #[test]
+    fn host_registers_obs_without_connecting_until_started() {
+        let store = Arc::new(SqliteStore::in_memory().unwrap());
+        let workspace = Workspace::new(Id::new(), "Studio", 1).unwrap();
+        store.insert(&workspace).unwrap();
+
+        let host = RoktanHost::new(store, workspace.id(), config()).unwrap();
+
+        let snapshot = host.obs_snapshot().unwrap();
+        assert_eq!(snapshot.state, IntegrationState::Stopped);
+        assert_eq!(
+            snapshot
+                .capabilities
+                .iter()
+                .map(Capability::as_str)
+                .collect::<Vec<_>>(),
+            vec!["scene.list.read", "scene.switch"]
+        );
+    }
+}

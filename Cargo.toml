@@ -9,6 +9,7 @@ members = [
     "crates/roktan-integration",
     "crates/roktan-runtime",
     "crates/roktan-obs",
+    "crates/roktan-host",
 ]
 
 [workspace.package]
