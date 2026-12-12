@@ -164,7 +164,7 @@ impl RoktanHost {
         sequence: i64,
         limit: usize,
     ) -> Result<Vec<roktan_application::EventJournalEntry>, HostError> {
-        Ok(self.store.read_after(sequence, limit)?)
+        Ok(self.store.read_after(self.workspace_id, sequence, limit)?)
     }
 
     /// Returns the current OBS integration state and its declared capabilities.

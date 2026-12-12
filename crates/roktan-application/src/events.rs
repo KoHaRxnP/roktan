@@ -8,6 +8,7 @@ pub trait EventJournal: Send + Sync {
     fn append(&self, event: &EventEnvelope) -> Result<i64, WorkspaceRepositoryError>;
     fn read_after(
         &self,
+        workspace_id: Id,
         sequence: i64,
         limit: usize,
     ) -> Result<Vec<EventJournalEntry>, WorkspaceRepositoryError>;

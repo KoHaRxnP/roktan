@@ -213,6 +213,7 @@ impl EventJournal for SqliteStore {
 
     fn read_after(
         &self,
+        workspace_id: Id,
         sequence: i64,
         limit: usize,
     ) -> Result<Vec<EventJournalEntry>, WorkspaceRepositoryError> {
@@ -236,14 +237,14 @@ impl EventJournal for SqliteStore {
                 "SELECT sequence, id, workspace_id, event_type, schema_version,
                         occurred_at_unix_ms, source, payload_json
                  FROM event_journal
-                 WHERE sequence > ?1
+                 WHERE workspace_id = ?1 AND sequence > ?2
                  ORDER BY sequence ASC
-                 LIMIT ?2",
+                 LIMIT ?3",
             )
             .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
 
         let rows = statement
-            .query_map(params![sequence, limit as i64], |row| {
+            .query_map(params![workspace_id.to_string(), sequence, limit as i64], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
@@ -358,7 +359,7 @@ mod tests {
         let second_sequence = store.append(&second).unwrap();
         assert!(second_sequence > first_sequence);
 
-        let entries = store.read_after(0, 10).unwrap();
+        let entries = store.read_after(workspace.id(), 0, 10).unwrap();
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].event(), &first);
         assert_eq!(entries[1].event(), &second);
@@ -385,7 +386,7 @@ mod tests {
         let retry = store.append(&event).unwrap();
 
         assert_eq!(first, retry);
-        assert_eq!(store.read_after(0, 10).unwrap().len(), 1);
+        assert_eq!(store.read_after(workspace.id(), 0, 10).unwrap().len(), 1);
     }
 
     #[test]
@@ -419,7 +420,7 @@ mod tests {
         let error = store.append(&conflicting).unwrap_err();
 
         assert!(error.to_string().contains("event ID collision"));
-        assert_eq!(store.read_after(0, 10).unwrap().len(), 1);
+        assert_eq!(store.read_after(workspace.id(), 0, 10).unwrap().len(), 1);
     }
 
     #[test]
@@ -439,7 +440,7 @@ mod tests {
         .unwrap();
         let sequence = store.append(&event).unwrap();
 
-        assert!(store.read_after(sequence, 10).unwrap().is_empty());
+        assert!(store.read_after(workspace.id(), sequence, 10).unwrap().is_empty());
     }
 
     #[test]
@@ -466,7 +467,7 @@ mod tests {
         assert_eq!(result.notified_subscribers(), 1);
         assert_eq!(receiver.recv().unwrap(), event);
         assert_eq!(
-            store.read_after(0, 10).unwrap()[0].sequence(),
+            store.read_after(workspace.id(), 0, 10).unwrap()[0].sequence(),
             result.sequence()
         );
     }
