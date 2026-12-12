@@ -144,7 +144,7 @@ The event journal is the durable record. The current Rust foundation provides a 
 
 The `roktan-obs` crate now includes a synchronous WebSocket v5 adapter. It performs the Hello → Identify → Identified handshake, supports the OBS SHA-256 challenge-response authentication flow, and implements the `scene.list.read` and `scene.switch` capabilities through `GetSceneList` and `SetCurrentProgramScene`. Socket read/write timeouts are applied after the WebSocket connection is established. OBS events encountered while waiting for a request response are normalized into Roktan `EventEnvelope` values and queued on the adapter.
 
-This is an initial vertical slice, not a complete live-event integration. There is not yet a continuously running event pump, event-journal handoff, automatic reconnection policy, or explicit timeout around the initial TCP/WebSocket connection. The adapter has passed workspace CI, but it has not yet been verified against a running OBS instance. Do not report the connection as healthy until the handshake succeeds against the actual server.
+The adapter now runs a dedicated background worker that continuously polls the WebSocket, forwards normalized events through the integration contract, and serializes scene commands through the same socket owner. `IntegrationRuntime::drain_events` exposes those events to the host. The durable journal handoff, bounded event buffering, automatic reconnection policy, and explicit timeout around initial TCP/WebSocket connection remain pending. A mock WebSocket server verifies unsolicited event reception; the adapter has not yet been verified against a running OBS instance.
 
 ## 6. Failure isolation
 

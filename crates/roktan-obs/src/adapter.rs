@@ -212,6 +212,7 @@ impl IntegrationAdapter for ObsAdapter {
         let (event_sender, event_receiver) = mpsc::channel();
         let state = Arc::clone(&self.state);
         let workspace_id = context.workspace_id();
+        self.set_state(IntegrationState::Ready);
         let worker = match thread::Builder::new()
             .name("roktan-obs-events".into())
             .spawn(move || {
@@ -231,7 +232,6 @@ impl IntegrationAdapter for ObsAdapter {
         self.command_sender = Some(command_sender);
         self.event_receiver = Some(Mutex::new(event_receiver));
         self.worker = Some(worker);
-        self.set_state(IntegrationState::Ready);
         Ok(())
     }
 
@@ -243,8 +243,9 @@ impl IntegrationAdapter for ObsAdapter {
 
         if let Some(sender) = self.command_sender.take() {
             let (ack_sender, ack_receiver) = mpsc::channel();
-            let _ = sender.send(WorkerCommand::Stop(ack_sender));
-            let _ = ack_receiver.recv_timeout(COMMAND_TIMEOUT);
+            if sender.send(WorkerCommand::Stop(ack_sender)).is_ok() {
+                let _ = ack_receiver.recv_timeout(COMMAND_TIMEOUT);
+            }
         }
         if let Some(worker) = self.worker.take() {
             if worker.join().is_err() {
@@ -627,6 +628,89 @@ mod tests {
         assert!(ObsAdapterConfig::new("ws://127.0.0.1:4455", None, 33).is_ok());
         assert!(ObsAdapterConfig::new("wss://obs.example.test:4455", None, 33).is_ok());
         assert!(ObsAdapterConfig::new("http://127.0.0.1:4455", None, 33).is_err());
+    }
+
+ 
+    #[test]
+    fn receives_events_without_waiting_for_a_command() {
+        use std::{
+            net::TcpListener,
+            thread,
+            time::Instant,
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            socket
+                .send(Message::Text(
+                    json!({
+                        "op": 0,
+                        "d": {
+                            "obsStudioVersion": "31.0.0",
+                            "obsWebSocketVersion": "5.5.0",
+                            "rpcVersion": 1
+                        }
+                    })
+                    .to_string()
+                    .into(),
+                ))
+                .unwrap();
+
+            let identify = socket.read().unwrap();
+            let identify = parse_message(identify.to_text().unwrap()).unwrap();
+            assert_eq!(identify.op, 1);
+
+            socket
+                .send(Message::Text(
+                    json!({"op": 2, "d": {"negotiatedRpcVersion": 1}})
+                        .to_string()
+                        .into(),
+                ))
+                .unwrap();
+            socket
+                .send(Message::Text(
+                    json!({
+                        "op": 5,
+                        "d": {
+                            "eventType": "CurrentProgramSceneChanged",
+                            "eventData": {"sceneName": "Live"}
+                        }
+                    })
+                    .to_string()
+                    .into(),
+                ))
+                .unwrap();
+
+            let _ = socket.read();
+        });
+
+        let mut adapter = ObsAdapter::new(
+            ObsAdapterConfig::new(format!("ws://{address}"), None, 33).unwrap(),
+        )
+        .unwrap();
+        adapter
+            .start(IntegrationContext::new(Id::new()))
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let events = loop {
+            let events = adapter.drain_events();
+            if !events.is_empty() {
+                break events;
+            }
+            assert!(Instant::now() < deadline, "OBS event was not received");
+            thread::sleep(Duration::from_millis(10));
+        };
+
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].event_type(), "obs.scene.program_changed");
+        assert_eq!(events[0].payload()["sceneName"], "Live");
+
+        adapter.stop().unwrap();
+        server.join().unwrap();
     }
 
     #[test]

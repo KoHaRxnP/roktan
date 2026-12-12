@@ -12,7 +12,7 @@ Deliverables:
 - Rust core host proof of concept.
 - SQLite persistence and migration proof.
 - OBS WebSocket v5 protocol and synchronous adapter vertical slice: message validation, authentication handshake, live connection, scene listing, and scene switching.
-- Continuous OBS event ingestion, reconnection, and live-instance verification.
+- Durable OBS event-journal handoff, bounded buffering/backpressure, reconnection, and live-instance verification.
 - Packaging/signing investigation and plugin threat model.
 
 Exit criteria:
@@ -133,3 +133,6 @@ The following OBS work remains before treating the integration as production-rea
 - Move event reception to a continuously running, supervised event pump.
 - Hand normalized events to the durable event-ingestion path.
 - Define bounded connection establishment, reconnect/backoff, and stale-state behavior.
+
+
+The OBS adapter now owns its WebSocket on a dedicated background thread. It receives supported OBS events while idle, and command execution is serialized through that same worker. The integration runtime exposes `drain_events` so the host can hand normalized events to the application event-ingestion use case. This transport-level queue is currently in-memory and unbounded; durable journal integration and explicit backpressure are still required.
