@@ -1,6 +1,7 @@
 //! Stable contracts for adapters to external applications and services.
 
 use roktan_core::Id;
+use std::collections::HashSet;
 use roktan_events::EventEnvelope;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -170,9 +171,31 @@ pub trait IntegrationAdapter: Send + Sync {
         command: IntegrationCommand,
     ) -> Result<IntegrationResponse, IntegrationError>;
 
-    /// Drains events collected by this adapter since the previous call.
-    fn drain_events(&mut self) -> Vec<EventEnvelope> {
+    /// Returns a stable view of unacknowledged events without removing them.
+    fn pending_events(&mut self, limit: usize) -> Vec<EventEnvelope> {
+        let _ = limit;
         Vec::new()
+    }
+
+    /// Acknowledges events only after the host has durably accepted them.
+    /// Implementations must reject unknown IDs and leave the pending set unchanged on error.
+    fn acknowledge_events(&mut self, event_ids: &[Id]) -> Result<(), IntegrationError> {
+        let mut unique = HashSet::new();
+        if event_ids.iter().any(|id| !unique.insert(*id)) {
+            return Err(IntegrationError::new(
+                "events.duplicate_ack_id",
+                "Acknowledgement contains duplicate event IDs",
+                false,
+            ).expect("static integration error is valid"));
+        }
+        if event_ids.is_empty() {
+            return Ok(());
+        }
+        Err(IntegrationError::new(
+            "events.acknowledgement_unsupported",
+            "This integration does not support event acknowledgements",
+            false,
+        ).expect("static integration error is valid"))
     }
 }
 

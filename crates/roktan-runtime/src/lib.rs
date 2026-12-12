@@ -129,14 +129,33 @@ impl IntegrationRuntime {
         Ok(response)
     }
 
-    /// Drains events collected by an integration's background workers.
-    pub fn drain_events(&self, id: &str) -> Result<Vec<EventEnvelope>, RuntimeError> {
+    /// Returns pending integration events without acknowledging or removing them.
+    pub fn pending_events(&self, id: &str, limit: usize) -> Result<Vec<EventEnvelope>, RuntimeError> {
+        if limit == 0 || limit > 1_000 {
+            return Err(RuntimeError::InvalidEventLimit);
+        }
         let adapter = self.adapter(id)?;
         let mut adapter = adapter
             .lock()
             .map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
-        catch_unwind(AssertUnwindSafe(|| adapter.drain_events()))
+        catch_unwind(AssertUnwindSafe(|| adapter.pending_events(limit)))
             .map_err(|_| RuntimeError::AdapterPanicked(id.into()))
+    }
+
+    /// Acknowledges only events previously exposed by the adapter's pending view.
+    pub fn acknowledge_events(&self, id: &str, event_ids: &[Id]) -> Result<(), RuntimeError> {
+        let adapter = self.adapter(id)?;
+        let mut adapter = adapter
+            .lock()
+            .map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        match catch_unwind(AssertUnwindSafe(|| adapter.acknowledge_events(event_ids))) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(source)) => Err(RuntimeError::Adapter {
+                integration_id: id.into(),
+                source,
+            }),
+            Err(_) => Err(RuntimeError::AdapterPanicked(id.into())),
+        }
     }
 
     pub fn snapshot(&self, id: &str) -> Result<IntegrationSnapshot, RuntimeError> {
@@ -224,6 +243,8 @@ pub enum RuntimeError {
         integration_id: String,
         state: IntegrationState,
     },
+    #[error("integration event limit must be between 1 and 1000")]
+    InvalidEventLimit,
     #[error("integration adapter panicked: {0}")]
     AdapterPanicked(String),
     #[error("integration returned a mismatched request id: {0}")]

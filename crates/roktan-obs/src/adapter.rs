@@ -10,6 +10,7 @@ use roktan_integration::{
 };
 use serde_json::{json, Value};
 use std::{
+    collections::{HashSet, VecDeque},
     net::TcpStream,
     sync::{
         mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
@@ -73,6 +74,7 @@ pub struct ObsAdapter {
     state: Arc<Mutex<IntegrationState>>,
     command_sender: Option<Sender<WorkerCommand>>,
     event_receiver: Option<Mutex<Receiver<EventEnvelope>>>,
+    pending_events: VecDeque<EventEnvelope>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -96,17 +98,40 @@ impl ObsAdapter {
             state: Arc::new(Mutex::new(IntegrationState::Stopped)),
             command_sender: None,
             event_receiver: None,
+            pending_events: VecDeque::new(),
             worker: None,
         })
     }
 
-    /// Drains events received by the continuously running WebSocket worker.
-    pub fn drain_events(&mut self) -> Vec<EventEnvelope> {
-        self.event_receiver
-            .as_ref()
-            .and_then(|receiver| receiver.lock().ok())
-            .map(|receiver| receiver.try_iter().collect())
-            .unwrap_or_default()
+    /// Copies newly received events into the retained pending queue.
+    /// Events remain pending until explicitly acknowledged by the host.
+    pub fn pending_events(&mut self, limit: usize) -> Vec<EventEnvelope> {
+        if let Some(receiver) = self.event_receiver.as_ref() {
+            if let Ok(receiver) = receiver.lock() {
+                self.pending_events.extend(receiver.try_iter());
+            }
+        }
+        self.pending_events.iter().take(limit).cloned().collect()
+    }
+
+    pub fn acknowledge_events(&mut self, event_ids: &[Id]) -> Result<(), IntegrationError> {
+        let mut unique = HashSet::new();
+        if event_ids.iter().any(|id| !unique.insert(*id)) {
+            return Err(adapter_error(
+                "obs.duplicate_ack_id",
+                "Acknowledgement contains duplicate event IDs",
+                false,
+            ));
+        }
+        if event_ids.iter().any(|id| !self.pending_events.iter().any(|event| event.id() == *id)) {
+            return Err(adapter_error(
+                "obs.unknown_ack_id",
+                "Acknowledgement contains an event ID that is not pending",
+                false,
+            ));
+        }
+        self.pending_events.retain(|event| !unique.contains(&event.id()));
+        Ok(())
     }
 
     fn set_state(&self, next: IntegrationState) {
@@ -259,6 +284,7 @@ impl IntegrationAdapter for ObsAdapter {
         }
 
         self.event_receiver = None;
+        self.pending_events.clear();
         self.set_state(IntegrationState::Stopped);
         Ok(())
     }
@@ -335,8 +361,12 @@ impl IntegrationAdapter for ObsAdapter {
         Ok(IntegrationResponse::new(command.request_id(), output))
     }
 
-    fn drain_events(&mut self) -> Vec<EventEnvelope> {
-        ObsAdapter::drain_events(self)
+    fn pending_events(&mut self, limit: usize) -> Vec<EventEnvelope> {
+        ObsAdapter::pending_events(self, limit)
+    }
+
+    fn acknowledge_events(&mut self, event_ids: &[Id]) -> Result<(), IntegrationError> {
+        ObsAdapter::acknowledge_events(self, event_ids)
     }
 }
 
@@ -689,7 +719,7 @@ mod tests {
 
         let deadline = Instant::now() + Duration::from_secs(2);
         let events = loop {
-            let events = adapter.drain_events();
+            let events = adapter.pending_events(100);
             if !events.is_empty() {
                 break events;
             }
@@ -700,6 +730,11 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].event_type(), "obs.scene.program_changed");
         assert_eq!(events[0].payload()["sceneName"], "Live");
+        assert_eq!(adapter.pending_events(100), events, "peek must not consume events");
+        assert!(adapter.acknowledge_events(&[Id::new()]).is_err());
+        assert_eq!(adapter.pending_events(100), events, "invalid ACK must retain events");
+        adapter.acknowledge_events(&[events[0].id()]).unwrap();
+        assert!(adapter.pending_events(100).is_empty(), "ACK must remove the event");
 
         adapter.stop().unwrap();
         server.join().unwrap();
