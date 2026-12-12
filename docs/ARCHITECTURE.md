@@ -140,6 +140,12 @@ sequenceDiagram
 
 The event journal is the durable record. The current Rust foundation provides a SQLite-backed journal with monotonically increasing insertion sequences and checkpoint reads, plus an in-process best-effort fan-out router. Event ingestion persists before notifying subscribers. A process crash between persistence and notification can therefore be recovered by replaying from a journal checkpoint. The in-process router is not a distributed delivery mechanism and does not claim exactly-once processing.
 
+### OBS protocol foundation
+
+The `roktan-obs` crate currently implements the JSON message envelope, Hello/Identified validation, the OBS v5 SHA-256 authentication response, request construction and response validation, scene-list decoding, and normalization of selected OBS events into Roktan `EventEnvelope` values.
+
+This is protocol logic only. A live WebSocket transport, connection lifecycle, timeout policy, reconnection behavior, and end-to-end OBS integration tests remain pending. Do not report OBS as connected until the transport has completed the Hello → Identify → Identified exchange.
+
 ## 6. Failure isolation
 
 - AI provider failures MUST NOT block live controls.

@@ -11,7 +11,8 @@ Deliverables:
 - Desktop shell prototype.
 - Rust core host proof of concept.
 - SQLite persistence and migration proof.
-- OBS connection spike and event normalization.
+- OBS WebSocket v5 protocol foundation: message validation, authentication handshake construction, request/response parsing, and event normalization.
+- Live OBS WebSocket transport and connection spike.
 - Packaging/signing investigation and plugin threat model.
 
 Exit criteria:
@@ -28,7 +29,7 @@ Deliverables:
 - Core command/query boundary.
 - Integration adapter contracts and capability identifiers.
 - Integration registry, lifecycle supervision, panic isolation, and health reporting.
-- OBS connection and health status.
+- OBS WebSocket connection, authentication, and health status.
 - Stream status and scene listing/control where supported.
 - SQLite event journal with ordered checkpoint reads.
 - In-process event fan-out after durable ingestion.
