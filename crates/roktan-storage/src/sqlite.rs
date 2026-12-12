@@ -354,6 +354,63 @@ mod tests {
     }
 
     #[test]
+    fn appending_identical_event_is_idempotent() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        store.insert(&workspace).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            20,
+            "obs",
+            json!({"scene": "Starting"}),
+        )
+        .unwrap();
+
+        let first = store.append(&event).unwrap();
+        let retry = store.append(&event).unwrap();
+
+        assert_eq!(first, retry);
+        assert_eq!(store.read_after(0, 10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rejects_reused_event_id_with_different_content() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        store.insert(&workspace).unwrap();
+        let event_id = Id::new();
+        let original = EventEnvelope::new(
+            event_id,
+            workspace.id(),
+            "stream.started",
+            1,
+            20,
+            "obs",
+            json!({"scene": "Starting"}),
+        )
+        .unwrap();
+        let conflicting = EventEnvelope::new(
+            event_id,
+            workspace.id(),
+            "stream.started",
+            1,
+            20,
+            "obs",
+            json!({"scene": "Live"}),
+        )
+        .unwrap();
+
+        store.append(&original).unwrap();
+        let error = store.append(&conflicting).unwrap_err();
+
+        assert!(error.to_string().contains("event ID collision"));
+        assert_eq!(store.read_after(0, 10).unwrap().len(), 1);
+    }
+
+    #[test]
     fn reads_events_after_a_checkpoint() {
         let store = SqliteStore::in_memory().unwrap();
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
