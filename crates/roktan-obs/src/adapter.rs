@@ -13,8 +13,9 @@ use std::{
     collections::{HashSet, VecDeque},
     net::TcpStream,
     sync::{
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
     },
     thread::{self, JoinHandle},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -26,6 +27,89 @@ type ObsSocket = WebSocket<MaybeTlsStream<TcpStream>>;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(7);
+const EVENT_QUEUE_CAPACITY: usize = 256;
+
+/// Shared bounded storage for unacknowledged OBS events.
+///
+/// The socket worker waits without holding the queue lock when capacity is
+/// exhausted. Acknowledgement wakes it so socket reads can resume. Shutdown
+/// also wakes waiters, keeping adapter stop responsive under backpressure.
+struct BoundedEventQueue {
+    events: Mutex<VecDeque<EventEnvelope>>,
+    capacity: usize,
+    changed: Condvar,
+    shutdown: AtomicBool,
+}
+
+impl BoundedEventQueue {
+    fn new(capacity: usize) -> Self {
+        Self {
+            events: Mutex::new(VecDeque::new()),
+            capacity,
+            changed: Condvar::new(),
+            shutdown: AtomicBool::new(false),
+        }
+    }
+
+    fn push(&self, event: EventEnvelope) -> bool {
+        let Ok(mut events) = self.events.lock() else {
+            return false;
+        };
+        while events.len() >= self.capacity && !self.shutdown.load(Ordering::Acquire) {
+            let Ok((next, _)) = self.changed.wait_timeout(events, EVENT_POLL_INTERVAL) else {
+                return false;
+            };
+            events = next;
+        }
+        if self.shutdown.load(Ordering::Acquire) {
+            return false;
+        }
+        events.push_back(event);
+        true
+    }
+
+    fn peek(&self, limit: usize) -> Vec<EventEnvelope> {
+        self.events
+            .lock()
+            .map(|events| events.iter().take(limit).cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn acknowledge(&self, event_ids: &[Id]) -> Result<(), IntegrationError> {
+        let mut unique = HashSet::new();
+        if event_ids.iter().any(|id| !unique.insert(*id)) {
+            return Err(adapter_error(
+                "obs.duplicate_ack_id",
+                "Acknowledgement contains duplicate event IDs",
+                false,
+            ));
+        }
+        let mut events = self.events.lock().map_err(|_| {
+            adapter_error("obs.event_queue_poisoned", "OBS event queue lock was poisoned", false)
+        })?;
+        if event_ids.iter().any(|id| !events.iter().any(|event| event.id() == *id)) {
+            return Err(adapter_error(
+                "obs.unknown_ack_id",
+                "Acknowledgement contains an event ID that is not pending",
+                false,
+            ));
+        }
+        events.retain(|event| !unique.contains(&event.id()));
+        drop(events);
+        self.changed.notify_all();
+        Ok(())
+    }
+
+    fn shutdown(&self) {
+        self.shutdown.store(true, Ordering::Release);
+        self.changed.notify_all();
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.events.lock().map(|events| events.len()).unwrap_or(0)
+    }
+}
 
 enum WorkerCommand {
     Execute {
@@ -73,8 +157,7 @@ pub struct ObsAdapter {
     config: ObsAdapterConfig,
     state: Arc<Mutex<IntegrationState>>,
     command_sender: Option<Sender<WorkerCommand>>,
-    event_receiver: Option<Mutex<Receiver<EventEnvelope>>>,
-    pending_events: VecDeque<EventEnvelope>,
+    event_queue: Arc<BoundedEventQueue>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -97,45 +180,19 @@ impl ObsAdapter {
             config,
             state: Arc::new(Mutex::new(IntegrationState::Stopped)),
             command_sender: None,
-            event_receiver: None,
-            pending_events: VecDeque::new(),
+            event_queue: Arc::new(BoundedEventQueue::new(EVENT_QUEUE_CAPACITY)),
             worker: None,
         })
     }
 
-    /// Copies newly received events into the retained pending queue.
-    /// Events remain pending until explicitly acknowledged by the host.
+    /// Returns a non-consuming view of retained events. Events remain in the
+    /// bounded queue until the host explicitly acknowledges their IDs.
     pub fn pending_events(&mut self, limit: usize) -> Vec<EventEnvelope> {
-        if let Some(receiver) = self.event_receiver.as_ref() {
-            if let Ok(receiver) = receiver.lock() {
-                self.pending_events.extend(receiver.try_iter());
-            }
-        }
-        self.pending_events.iter().take(limit).cloned().collect()
+        self.event_queue.peek(limit)
     }
 
     pub fn acknowledge_events(&mut self, event_ids: &[Id]) -> Result<(), IntegrationError> {
-        let mut unique = HashSet::new();
-        if event_ids.iter().any(|id| !unique.insert(*id)) {
-            return Err(adapter_error(
-                "obs.duplicate_ack_id",
-                "Acknowledgement contains duplicate event IDs",
-                false,
-            ));
-        }
-        if event_ids
-            .iter()
-            .any(|id| !self.pending_events.iter().any(|event| event.id() == *id))
-        {
-            return Err(adapter_error(
-                "obs.unknown_ack_id",
-                "Acknowledgement contains an event ID that is not pending",
-                false,
-            ));
-        }
-        self.pending_events
-            .retain(|event| !unique.contains(&event.id()));
-        Ok(())
+        self.event_queue.acknowledge(event_ids)
     }
 
     fn set_state(&self, next: IntegrationState) {
@@ -238,14 +295,15 @@ impl IntegrationAdapter for ObsAdapter {
         };
 
         let (command_sender, command_receiver) = mpsc::channel();
-        let (event_sender, event_receiver) = mpsc::channel();
+        let event_queue = Arc::new(BoundedEventQueue::new(EVENT_QUEUE_CAPACITY));
+        self.event_queue = Arc::clone(&event_queue);
         let state = Arc::clone(&self.state);
         let workspace_id = context.workspace_id();
         self.set_state(IntegrationState::Ready);
         let worker = match thread::Builder::new()
             .name("roktan-obs-events".into())
             .spawn(move || {
-                run_worker(socket, workspace_id, command_receiver, event_sender, state);
+                run_worker(socket, workspace_id, command_receiver, event_queue, state);
             }) {
             Ok(worker) => worker,
             Err(error) => {
@@ -259,7 +317,6 @@ impl IntegrationAdapter for ObsAdapter {
         };
 
         self.command_sender = Some(command_sender);
-        self.event_receiver = Some(Mutex::new(event_receiver));
         self.worker = Some(worker);
         Ok(())
     }
@@ -270,6 +327,7 @@ impl IntegrationAdapter for ObsAdapter {
         }
         self.set_state(IntegrationState::Stopping);
 
+        self.event_queue.shutdown();
         if let Some(sender) = self.command_sender.take() {
             let (ack_sender, ack_receiver) = mpsc::channel();
             if sender.send(WorkerCommand::Stop(ack_sender)).is_ok() {
@@ -287,8 +345,9 @@ impl IntegrationAdapter for ObsAdapter {
             }
         }
 
-        self.event_receiver = None;
-        self.pending_events.clear();
+        if let Ok(mut events) = self.event_queue.events.lock() {
+            events.clear();
+        }
         self.set_state(IntegrationState::Stopped);
         Ok(())
     }
@@ -378,7 +437,7 @@ fn run_worker(
     mut socket: ObsSocket,
     workspace_id: Id,
     command_receiver: Receiver<WorkerCommand>,
-    event_sender: Sender<EventEnvelope>,
+    event_queue: Arc<BoundedEventQueue>,
     state: Arc<Mutex<IntegrationState>>,
 ) {
     if set_socket_timeouts(&mut socket, EVENT_POLL_INTERVAL, IO_TIMEOUT).is_err() {
@@ -387,6 +446,11 @@ fn run_worker(
     }
 
     loop {
+        if event_queue.shutdown.load(Ordering::Acquire) {
+            let _ = socket.close(None);
+            set_shared_state(&state, IntegrationState::Stopped);
+            return;
+        }
         match command_receiver.try_recv() {
             Ok(WorkerCommand::Execute {
                 request_type,
@@ -400,7 +464,7 @@ fn run_worker(
                     request_data,
                     request_id,
                     workspace_id,
-                    &event_sender,
+                    &event_queue,
                 );
                 let disconnected = result.as_ref().err().is_some_and(|error| {
                     matches!(
@@ -432,7 +496,7 @@ fn run_worker(
             Ok(Some(message)) if message.op == 5 => {
                 match normalize_event_now(&message, workspace_id) {
                     Ok(Some(event)) => {
-                        if event_sender.send(event).is_err() {
+                        if !event_queue.push(event) {
                             set_shared_state(&state, IntegrationState::Stopped);
                             return;
                         }
@@ -457,7 +521,7 @@ fn execute_request_on_worker(
     request_data: Value,
     request_id: Id,
     workspace_id: Id,
-    event_sender: &Sender<EventEnvelope>,
+    event_queue: &BoundedEventQueue,
 ) -> Result<Value, IntegrationError> {
     let request_id_text = request_id.to_string();
     let request = build_request(request_type, &request_id_text, request_data)
@@ -469,9 +533,13 @@ fn execute_request_on_worker(
         match message.op {
             5 => {
                 if let Some(event) = normalize_event_now(&message, workspace_id)? {
-                    event_sender.send(event).map_err(|error| {
-                        adapter_error("obs.event_consumer_gone", &error.to_string(), false)
-                    })?;
+                    if !event_queue.push(event) {
+                        return Err(adapter_error(
+                            "obs.event_ingress_stopped",
+                            "OBS event ingestion stopped while applying backpressure",
+                            true,
+                        ));
+                    }
                 }
             }
             7 => {
