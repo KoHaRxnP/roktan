@@ -2,8 +2,8 @@
 
 use roktan_core::Id;
 use roktan_integration::{
-    Capability, IntegrationAdapter, IntegrationCommand, IntegrationContext,
-    IntegrationDescriptor, IntegrationError, IntegrationResponse, IntegrationState,
+    Capability, IntegrationAdapter, IntegrationCommand, IntegrationContext, IntegrationDescriptor,
+    IntegrationError, IntegrationResponse, IntegrationState,
 };
 use std::{
     collections::{BTreeMap, HashSet},
@@ -33,7 +33,9 @@ pub struct IntegrationRuntime {
 }
 
 impl IntegrationRuntime {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     pub fn register(
         &self,
@@ -43,10 +45,15 @@ impl IntegrationRuntime {
         let capabilities = adapter.capabilities().to_vec();
         let mut unique = HashSet::new();
         if capabilities.iter().any(|item| !unique.insert(item.clone())) {
-            return Err(RuntimeError::DuplicateCapability(descriptor.id().to_owned()));
+            return Err(RuntimeError::DuplicateCapability(
+                descriptor.id().to_owned(),
+            ));
         }
 
-        let mut entries = self.entries.lock().map_err(|_| RuntimeError::LockPoisoned)?;
+        let mut entries = self
+            .entries
+            .lock()
+            .map_err(|_| RuntimeError::LockPoisoned)?;
         if entries.contains_key(descriptor.id()) {
             return Err(RuntimeError::AlreadyRegistered(descriptor.id().to_owned()));
         }
@@ -63,15 +70,22 @@ impl IntegrationRuntime {
 
     pub fn start(&self, id: &str, workspace_id: Id) -> Result<(), RuntimeError> {
         let adapter = self.adapter(id)?;
-        let mut adapter = adapter.lock().map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
-        self.call_adapter(id, catch_unwind(AssertUnwindSafe(|| {
-            adapter.start(IntegrationContext::new(workspace_id))
-        })))
+        let mut adapter = adapter
+            .lock()
+            .map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        self.call_adapter(
+            id,
+            catch_unwind(AssertUnwindSafe(|| {
+                adapter.start(IntegrationContext::new(workspace_id))
+            })),
+        )
     }
 
     pub fn stop(&self, id: &str) -> Result<(), RuntimeError> {
         let adapter = self.adapter(id)?;
-        let mut adapter = adapter.lock().map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        let mut adapter = adapter
+            .lock()
+            .map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
         self.call_adapter(id, catch_unwind(AssertUnwindSafe(|| adapter.stop())))
     }
 
@@ -92,7 +106,10 @@ impl IntegrationRuntime {
         let state = catch_unwind(AssertUnwindSafe(|| adapter.state()))
             .map_err(|_| RuntimeError::AdapterPanicked(id.into()))?;
         if state != IntegrationState::Ready {
-            return Err(RuntimeError::NotReady { integration_id: id.into(), state });
+            return Err(RuntimeError::NotReady {
+                integration_id: id.into(),
+                state,
+            });
         }
 
         let request_id = command.request_id();
@@ -111,10 +128,16 @@ impl IntegrationRuntime {
 
     pub fn snapshot(&self, id: &str) -> Result<IntegrationSnapshot, RuntimeError> {
         let (descriptor, capabilities, adapter) = self.snapshot_entry(id)?;
-        let adapter = adapter.lock().map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        let adapter = adapter
+            .lock()
+            .map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
         let state = catch_unwind(AssertUnwindSafe(|| adapter.state()))
             .map_err(|_| RuntimeError::AdapterPanicked(id.into()))?;
-        Ok(IntegrationSnapshot { descriptor, capabilities, state })
+        Ok(IntegrationSnapshot {
+            descriptor,
+            capabilities,
+            state,
+        })
     }
 
     fn call_adapter(
@@ -151,8 +174,13 @@ impl IntegrationRuntime {
         &self,
         id: &str,
     ) -> Result<(IntegrationDescriptor, Vec<Capability>, SharedAdapter), RuntimeError> {
-        let entries = self.entries.lock().map_err(|_| RuntimeError::LockPoisoned)?;
-        let entry = entries.get(id).ok_or_else(|| RuntimeError::NotFound(id.into()))?;
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|_| RuntimeError::LockPoisoned)?;
+        let entry = entries
+            .get(id)
+            .ok_or_else(|| RuntimeError::NotFound(id.into()))?;
         Ok((
             entry.descriptor.clone(),
             entry.capabilities.clone(),
