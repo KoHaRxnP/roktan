@@ -362,7 +362,7 @@ mod tests {
         assert_eq!(identify.op, 1);
         assert_eq!(
             identify.d["authentication"],
-            "Dj6cLS+jrNA0HpCArRg0Z/Fc+YHdt2FQfAvgD1mip6Y="
+            "1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4="
         );
     }
 
