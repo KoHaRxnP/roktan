@@ -5,7 +5,10 @@
 //! separate implementation step; these primitives do not imply a connection
 //! to a running OBS instance.
 
+mod adapter;
 mod protocol;
+
+pub use adapter::{ObsAdapter, ObsAdapterConfig};
 
 pub use protocol::{
     build_identify, build_request, normalize_event, parse_hello, parse_identified, parse_message,
