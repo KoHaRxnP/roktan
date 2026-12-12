@@ -734,16 +734,7 @@ mod tests {
     use std::thread;
 
     fn test_event() -> EventEnvelope {
-        EventEnvelope::new(
-            Id::new(),
-            Id::new(),
-            "obs.test",
-            1,
-            1,
-            "obs",
-            json!({}),
-        )
-        .unwrap()
+        EventEnvelope::new(Id::new(), Id::new(), "obs.test", 1, 1, "obs", json!({})).unwrap()
     }
 
     #[test]
