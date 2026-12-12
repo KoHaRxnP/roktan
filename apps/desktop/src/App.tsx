@@ -1,26 +1,12 @@
 import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 type RuntimeStatus = "checking" | "connected" | "disconnected";
 
-type Scene = {
-  sceneName: string;
-  sceneIndex: number;
-};
+type Scene = { name: string; uuid?: string | null };
 
-type DesktopBridge = {
-  invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
-};
-
-declare global {
-  interface Window {
-    __TAURI__?: {
-      core?: DesktopBridge;
-    };
-  }
-}
-
-function bridge(): DesktopBridge | undefined {
-  return window.__TAURI__?.core;
+function isDesktop(): boolean {
+  return isTauri();
 }
 
 export default function App() {
@@ -30,13 +16,12 @@ export default function App() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const api = bridge();
-    if (!api) {
+    if (!isDesktop()) {
       setRuntimeStatus("disconnected");
       return;
     }
 
-    api.invoke<{ connected: boolean }>("get_obs_status")
+    invoke<{ connected: boolean }>("get_obs_status")
       .then((status) => setRuntimeStatus(status.connected ? "connected" : "disconnected"))
       .catch((reason: unknown) => {
         setRuntimeStatus("disconnected");
@@ -45,15 +30,12 @@ export default function App() {
   }, []);
 
   async function refreshScenes() {
-    const api = bridge();
-    if (!api) return;
+    if (!isDesktop()) return;
     setError("");
     try {
-      const result = await api.invoke<{ scenes: Scene[]; currentProgramSceneName: string }>(
-        "list_obs_scenes",
-      );
+      const result = await invoke<{ scenes: Scene[]; currentProgramSceneName: string | null }>("list_obs_scenes");
       setScenes(result.scenes);
-      setActiveScene(result.currentProgramSceneName);
+      setActiveScene(result.currentProgramSceneName ?? "");
       setRuntimeStatus("connected");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -65,7 +47,7 @@ export default function App() {
     if (!api) return;
     setError("");
     try {
-      await api.invoke("switch_obs_scene", { sceneName });
+      await invoke("switch_obs_scene", { sceneName });
       setActiveScene(sceneName);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -100,14 +82,14 @@ export default function App() {
           <section className="status-card" aria-label="OBS connection status">
             <div className="status-main"><div className="integration-logo">◉</div><div><p className="card-kicker">INTEGRATION STATUS</p><h2>OBS Studio</h2><p className="muted">Local WebSocket connection</p></div></div>
             <div className="connection-state"><span className={connected ? "status-dot online" : "status-dot"} />{runtimeStatus === "checking" ? "Checking…" : connected ? "Connected" : "Not connected"}</div>
-            <div className="status-actions"><button className="button-secondary" onClick={refreshScenes} disabled={!connected}>Refresh scenes</button><span className="protocol-label">WEBSOCKET v5</span></div>
+            <div className="status-actions"><button className="button-secondary" onClick={connected ? () => invoke("disconnect_obs").then(() => setRuntimeStatus("disconnected")).catch((reason: unknown) => setError(String(reason))) : () => invoke("connect_obs").then(() => setRuntimeStatus("connected")).catch((reason: unknown) => setError(String(reason)))} disabled={runtimeStatus === "checking"}>{connected ? "Disconnect" : "Connect OBS"}</button><button className="button-secondary" onClick={refreshScenes} disabled={!connected}>Refresh scenes</button><span className="protocol-label">WEBSOCKET v5</span></div>
           </section>
 
           <div className="section-title"><div><h2>Live workspace</h2><p>Operate your connected tools without replacing them.</p></div><span className="section-tag">LOCAL-FIRST</span></div>
           <div className="dashboard-grid">
             <section className="panel scene-panel" id="live">
               <div className="panel-header"><div><h3>Scene control</h3><p>Switch the active OBS program scene.</p></div><span className="panel-icon">▧</span></div>
-              {scenes.length > 0 ? <div className="scene-list">{scenes.map((scene) => <button key={scene.sceneName} className={activeScene === scene.sceneName ? "scene-row active" : "scene-row"} onClick={() => selectScene(scene.sceneName)}><span className="scene-thumb">▧</span><span>{scene.sceneName}</span>{activeScene === scene.sceneName && <span className="active-label">ON AIR</span>}</button>)}</div> : <div className="empty-state"><span className="empty-icon">▧</span><strong>No scene data yet</strong><p>Connect OBS and refresh to load your scenes.</p></div>}
+              {scenes.length > 0 ? <div className="scene-list">{scenes.map((scene) => <button key={scene.name} className={activeScene === scene.sceneName ? "scene-row active" : "scene-row"} onClick={() => selectScene(scene.sceneName)}><span className="scene-thumb">▧</span><span>{scene.sceneName}</span>{activeScene === scene.sceneName && <span className="active-label">ON AIR</span>}</button>)}</div> : <div className="empty-state"><span className="empty-icon">▧</span><strong>No scene data yet</strong><p>Connect OBS and refresh to load your scenes.</p></div>}
             </section>
             <section className="panel activity-panel" id="events">
               <div className="panel-header"><div><h3>Recent activity</h3><p>Events recorded by your workspace.</p></div><span className="panel-icon">≋</span></div>
@@ -122,7 +104,7 @@ export default function App() {
           </section>
 
           {error && <div className="error-banner" role="alert">{error}</div>}
-          {!bridge() && <div className="notice"><strong>Preview mode</strong><span>The desktop bridge is not attached yet. This interface is ready for the Tauri host integration; live controls activate when the native runtime is connected.</span></div>}
+          {!isDesktop() && <div className="notice"><strong>Preview mode</strong><span>The desktop bridge is not attached in browser preview. Launch the Tauri desktop app to enable native integrations.</span></div>}
           <footer>ROKTAN <span>·</span> CREATOR WORKSPACE <span className="footer-right">LOCAL DATA · PRIVATE BY DEFAULT</span></footer>
         </section>
       </main>

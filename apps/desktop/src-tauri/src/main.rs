@@ -2,6 +2,7 @@
 
 use roktan_core::Id;
 use roktan_host::RoktanHost;
+use roktan_integration::IntegrationState;
 use roktan_obs::ObsAdapterConfig;
 use serde::Serialize;
 use serde_json::Value;
@@ -34,6 +35,7 @@ struct Scene {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SceneList {
     scenes: Vec<Scene>,
     current_program_scene_name: Option<String>,
@@ -86,7 +88,7 @@ fn get_obs_status(state: State<'_, DesktopState>) -> Result<ObsStatus, String> {
     let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
     let snapshot = host.obs_snapshot().map_err(|error| error.to_string())?;
     Ok(ObsStatus {
-        connected: matches!(snapshot.state, roktan_integration_state_placeholder()),
+        connected: snapshot.state == IntegrationState::Ready,
         state: format!("{:?}", snapshot.state).to_ascii_lowercase(),
         integration_id: snapshot.descriptor.id().to_owned(),
         display_name: snapshot.descriptor.display_name().to_owned(),
@@ -100,7 +102,7 @@ fn connect_obs(state: State<'_, DesktopState>) -> Result<ObsStatus, String> {
     host.start().map_err(|error| error.to_string())?;
     let snapshot = host.obs_snapshot().map_err(|error| error.to_string())?;
     Ok(ObsStatus {
-        connected: snapshot.state == roktan_integration::IntegrationState::Ready,
+        connected: snapshot.state == IntegrationState::Ready,
         state: format!("{:?}", snapshot.state).to_ascii_lowercase(),
         integration_id: snapshot.descriptor.id().to_owned(),
         display_name: snapshot.descriptor.display_name().to_owned(),

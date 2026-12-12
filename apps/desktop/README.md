@@ -1,29 +1,42 @@
-# Roktan Desktop UI
+# Roktan Desktop
 
-The React/Vite frontend for the Roktan desktop application.
+The Tauri v2 desktop application with a React/Vite frontend and the Rust Roktan host.
 
-## Development
+## Prerequisites
+
+- Node.js 22+
+- Rust 1.85+
+- Tauri v2 platform prerequisites: https://v2.tauri.app/start/prerequisites/
+
+## Browser preview
 
 ```sh
 npm install
 npm run dev
-```
+``
 
-## Build
+## Desktop development
 
 ```sh
-npm run build
-```
+npm install
+npm run tauri:dev
+``
 
-The interface detects the Tauri v2 bridge at runtime. The native command handlers
-are intentionally not wired yet; without the bridge the app runs in preview mode
-and clearly disables live controls. This keeps the UI usable for design iteration
-without pretending that OBS is connected.
+## Desktop build
 
-Expected native commands for the first vertical slice:
+```sh
+npm run tauri:build
+``
 
-- `get_obs_status`
-- `list_obs_scenes`
-- `switch_obs_scene`
+The native host creates a local SQLite database and a persistent workspace identity
+in the operating system's application-data directory. OBS connects only after the
+user selects **Connect OBS**.
 
-The command payloads and responses are provisional until the Tauri host is added.
+Configuration:
+
+- `ROKTAN_OBS_ENDPOINT`: WebSocket endpoint (default `ws://127.0.0.1:4455`)
+- `ROKTAN_OBS_PASSWORD`: optional OBS WebSocket password
+
+The native command bridge currently exposes OBS status, connect/disconnect, scene
+listing, and scene switching. The event journal is populated in the host, while
+rendering the event timeline in the UI is a subsequent integration step.
