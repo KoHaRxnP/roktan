@@ -85,9 +85,16 @@ impl BoundedEventQueue {
             ));
         }
         let mut events = self.events.lock().map_err(|_| {
-            adapter_error("obs.event_queue_poisoned", "OBS event queue lock was poisoned", false)
+            adapter_error(
+                "obs.event_queue_poisoned",
+                "OBS event queue lock was poisoned",
+                false,
+            )
         })?;
-        if event_ids.iter().any(|id| !events.iter().any(|event| event.id() == *id)) {
+        if event_ids
+            .iter()
+            .any(|id| !events.iter().any(|event| event.id() == *id))
+        {
             return Err(adapter_error(
                 "obs.unknown_ack_id",
                 "Acknowledgement contains an event ID that is not pending",
