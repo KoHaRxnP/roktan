@@ -152,7 +152,7 @@ impl EventJournal for SqliteStore {
 
         connection
             .execute(
-                "INSERT INTO event_journal
+                "INSERT OR IGNORE INTO event_journal
                  (id, workspace_id, event_type, schema_version, occurred_at_unix_ms, source, payload_json)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
@@ -167,7 +167,36 @@ impl EventJournal for SqliteStore {
             )
             .map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
 
-        Ok(connection.last_insert_rowid())
+        let existing = connection.query_row(
+            "SELECT sequence, workspace_id, event_type, schema_version,
+                    occurred_at_unix_ms, source, payload_json
+             FROM event_journal WHERE id = ?1",
+            [event.id().to_string()],
+            |row| Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, u16>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, String>(6)?,
+            )),
+        ).map_err(|error| WorkspaceRepositoryError::new(error.to_string()))?;
+
+        let (sequence, workspace_id, event_type, schema_version, occurred_at, source, stored_payload) = existing;
+        let matches = workspace_id == event.workspace_id().to_string()
+            && event_type == event.event_type()
+            && schema_version == event.schema_version()
+            && occurred_at == event.occurred_at_unix_ms()
+            && source == event.source()
+            && stored_payload == payload;
+        if !matches {
+            return Err(WorkspaceRepositoryError::new(
+                "event ID collision: an event with this ID already exists with different content",
+            ));
+        }
+
+        Ok(sequence)
     }
 
     fn read_after(

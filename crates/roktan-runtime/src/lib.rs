@@ -1,5 +1,6 @@
 //! In-process lifecycle and command supervision for integration adapters.
 
+use roktan_application::{IntegrationEventSource, IntegrationEventSourceError};
 use roktan_core::Id;
 use roktan_events::EventEnvelope;
 use roktan_integration::{
@@ -222,6 +223,27 @@ impl IntegrationRuntime {
             entry.capabilities.clone(),
             Arc::clone(&entry.adapter),
         ))
+    }
+}
+
+
+impl IntegrationEventSource for IntegrationRuntime {
+    fn pending_events(
+        &self,
+        integration_id: &str,
+        limit: usize,
+    ) -> Result<Vec<EventEnvelope>, IntegrationEventSourceError> {
+        IntegrationRuntime::pending_events(self, integration_id, limit)
+            .map_err(|error| IntegrationEventSourceError::new(error.to_string()))
+    }
+
+    fn acknowledge_events(
+        &self,
+        integration_id: &str,
+        event_ids: &[Id],
+    ) -> Result<(), IntegrationEventSourceError> {
+        IntegrationRuntime::acknowledge_events(self, integration_id, event_ids)
+            .map_err(|error| IntegrationEventSourceError::new(error.to_string()))
     }
 }
 
