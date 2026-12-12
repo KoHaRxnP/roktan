@@ -203,13 +203,12 @@ pub enum IngestIntegrationEventsError {
     Ingest(#[from] IngestEventError),
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
     use roktan_core::Id;
     use serde_json::json;
+    use std::sync::Mutex;
 
     struct FakeJournal {
         next_sequence: Mutex<i64>,
@@ -268,7 +267,14 @@ mod tests {
             _: &str,
             limit: usize,
         ) -> Result<Vec<EventEnvelope>, IntegrationEventSourceError> {
-            Ok(self.pending.lock().unwrap().iter().take(limit).cloned().collect())
+            Ok(self
+                .pending
+                .lock()
+                .unwrap()
+                .iter()
+                .take(limit)
+                .cloned()
+                .collect())
         }
 
         fn acknowledge_events(
@@ -279,7 +285,9 @@ mod tests {
             let mut pending = self.pending.lock().unwrap();
             let mut acknowledged = self.acknowledged.lock().unwrap();
             for id in event_ids {
-                let index = pending.iter().position(|event| event.id() == *id)
+                let index = pending
+                    .iter()
+                    .position(|event| event.id() == *id)
                     .ok_or_else(|| IntegrationEventSourceError::new("unknown event"))?;
                 pending.remove(index);
                 acknowledged.push(*id);
@@ -330,7 +338,9 @@ mod tests {
 
         assert!(matches!(
             use_case.execute("obs", 10),
-            Err(IngestIntegrationEventsError::Ingest(IngestEventError::Journal(_)))
+            Err(IngestIntegrationEventsError::Ingest(
+                IngestEventError::Journal(_)
+            ))
         ));
         assert!(source.acknowledged().is_empty());
         assert_eq!(source.pending.lock().unwrap().len(), 1);
