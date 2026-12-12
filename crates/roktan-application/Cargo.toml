@@ -10,3 +10,6 @@ roktan-core = { path = "../roktan-core" }
 roktan-domain = { path = "../roktan-domain" }
 roktan-events = { path = "../roktan-events" }
 thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
