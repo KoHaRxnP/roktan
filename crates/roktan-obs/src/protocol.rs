@@ -70,8 +70,8 @@ pub enum ObsError {
 }
 
 pub fn parse_message(raw: &str) -> Result<ObsMessage, ObsError> {
-    let value: Value = serde_json::from_str(raw)
-        .map_err(|error| ObsError::InvalidMessage(error.to_string()))?;
+    let value: Value =
+        serde_json::from_str(raw).map_err(|error| ObsError::InvalidMessage(error.to_string()))?;
     let object = value
         .as_object()
         .ok_or_else(|| ObsError::InvalidMessage("message must be an object".into()))?;
@@ -186,10 +186,7 @@ pub fn build_request(
     request_id: &str,
     request_data: Value,
 ) -> Result<ObsMessage, ObsError> {
-    if request_type.trim().is_empty()
-        || request_id.trim().is_empty()
-        || !request_data.is_object()
-    {
+    if request_type.trim().is_empty() || request_id.trim().is_empty() || !request_data.is_object() {
         return Err(ObsError::InvalidMessage(
             "request type, request id, and object request data are required".into(),
         ));
@@ -204,9 +201,7 @@ pub fn build_request(
     })
 }
 
-pub fn parse_request_response(
-    message: &ObsMessage,
-) -> Result<ObsRequestResponse, ObsError> {
+pub fn parse_request_response(message: &ObsMessage) -> Result<ObsRequestResponse, ObsError> {
     if message.op != 7 {
         return Err(ObsError::InvalidMessage(
             "expected RequestResponse opcode 7".into(),
@@ -237,7 +232,10 @@ pub fn parse_request_response(
         success,
         code,
         comment,
-        response_data: data.get("responseData").cloned().unwrap_or_else(|| json!({})),
+        response_data: data
+            .get("responseData")
+            .cloned()
+            .unwrap_or_else(|| json!({})),
     })
 }
 

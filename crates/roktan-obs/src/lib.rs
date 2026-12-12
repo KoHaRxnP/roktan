@@ -8,7 +8,7 @@
 mod protocol;
 
 pub use protocol::{
-    build_identify, build_request, normalize_event, parse_hello, parse_identified,
-    parse_message, parse_request_response, parse_scene_list, ObsError, ObsHello,
-    ObsMessage, ObsRequestResponse, ObsScene, OBS_RPC_VERSION,
+    build_identify, build_request, normalize_event, parse_hello, parse_identified, parse_message,
+    parse_request_response, parse_scene_list, ObsError, ObsHello, ObsMessage, ObsRequestResponse,
+    ObsScene, OBS_RPC_VERSION,
 };
