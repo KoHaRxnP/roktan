@@ -11,7 +11,7 @@ use roktan_application::{
 use roktan_core::Id;
 use roktan_events::{EventEnvelope, EventRouter, EventRouterError};
 use roktan_integration::{
-    Capability, IntegrationCommand, IntegrationContractError, IntegrationError, IntegrationState,
+    Capability, IntegrationCommand, IntegrationContractError, IntegrationError,
 };
 use roktan_obs::ObsAdapterConfig;
 use roktan_runtime::{IntegrationRuntime, IntegrationSnapshot, RuntimeError};
@@ -241,6 +241,7 @@ mod tests {
     use super::*;
     use roktan_application::WorkspaceRepository;
     use roktan_domain::Workspace;
+    use roktan_integration::IntegrationState;
 
     fn config() -> ObsAdapterConfig {
         ObsAdapterConfig::new("ws://127.0.0.1:4455", None, 33).unwrap()

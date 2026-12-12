@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 roktan-application = { path = "../roktan-application" }
 roktan-core = { path = "../roktan-core" }
+roktan-domain = { path = "../roktan-domain" }
 roktan-events = { path = "../roktan-events" }
 roktan-integration = { path = "../roktan-integration" }
 roktan-obs = { path = "../roktan-obs" }
