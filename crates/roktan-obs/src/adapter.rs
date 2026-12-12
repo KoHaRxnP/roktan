@@ -11,7 +11,7 @@ use roktan_integration::{
 use serde_json::{json, Value};
 use std::{
     collections::{HashSet, VecDeque},
-    net::TcpStream,
+    net::{TcpStream, ToSocketAddrs},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError},
@@ -20,10 +20,13 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tungstenite::{connect, stream::MaybeTlsStream, Message, WebSocket};
+use tungstenite::{
+    client::IntoClientRequest, client_tls_with_config, stream::MaybeTlsStream, Message, WebSocket,
+};
 
 type ObsSocket = WebSocket<MaybeTlsStream<TcpStream>>;
 
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(100);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(7);
@@ -207,8 +210,49 @@ impl ObsAdapter {
     }
 
     fn connect_and_identify(&self) -> Result<ObsSocket, IntegrationError> {
-        let (mut socket, _) = connect(self.config.endpoint.as_str())
-            .map_err(|error| adapter_error("obs.connect_failed", &error.to_string(), true))?;
+        let request = self
+            .config
+            .endpoint
+            .as_str()
+            .into_client_request()
+            .map_err(|error| adapter_error("obs.invalid_endpoint", &error.to_string(), false))?;
+        let uri = request.uri();
+        let host = uri.host().ok_or_else(|| {
+            adapter_error("obs.invalid_endpoint", "OBS endpoint has no host", false)
+        })?;
+        let port = uri.port_u16().unwrap_or_else(|| {
+            if uri.scheme_str() == Some("wss") { 443 } else { 80 }
+        });
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        let addresses = (host, port)
+            .to_socket_addrs()
+            .map_err(|error| adapter_error("obs.resolve_failed", &error.to_string(), true))?;
+
+        let mut last_connect_error = None;
+        let mut tcp_stream = None;
+        for address in addresses {
+            match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+                Ok(stream) => {
+                    tcp_stream = Some(stream);
+                    break;
+                }
+                Err(error) => last_connect_error = Some(error),
+            }
+        }
+        let mut tcp_stream = tcp_stream.ok_or_else(|| {
+            let message = last_connect_error
+                .map(|error| error.to_string())
+                .unwrap_or_else(|| "OBS endpoint resolved to no socket addresses".into());
+            adapter_error("obs.connect_timeout", &message, true)
+        })?;
+        tcp_stream
+            .set_read_timeout(Some(IO_TIMEOUT))
+            .and_then(|()| tcp_stream.set_write_timeout(Some(IO_TIMEOUT)))
+            .and_then(|()| tcp_stream.set_nodelay(true))
+            .map_err(|error| adapter_error("obs.timeout_setup_failed", &error.to_string(), false))?;
+
+        let (mut socket, _) = client_tls_with_config(request, tcp_stream, None, None)
+            .map_err(|error| adapter_error("obs.websocket_handshake_failed", &error.to_string(), true))?;
         set_socket_timeouts(&mut socket, IO_TIMEOUT, IO_TIMEOUT)?;
 
         let hello_message = read_protocol_message(&mut socket)?;
