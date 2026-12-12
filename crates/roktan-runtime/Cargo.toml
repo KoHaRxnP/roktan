@@ -9,3 +9,6 @@ rust-version.workspace = true
 roktan-core = { path = "../roktan-core" }
 roktan-integration = { path = "../roktan-integration" }
 thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
