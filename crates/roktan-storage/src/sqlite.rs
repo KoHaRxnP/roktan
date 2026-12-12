@@ -424,6 +424,46 @@ mod tests {
     }
 
     #[test]
+    fn event_reads_are_isolated_by_workspace() {
+        let store = SqliteStore::in_memory().unwrap();
+        let first_workspace = Workspace::new(Id::new(), "First", 10).unwrap();
+        let second_workspace = Workspace::new(Id::new(), "Second", 20).unwrap();
+        store.insert(&first_workspace).unwrap();
+        store.insert(&second_workspace).unwrap();
+
+        let first_event = EventEnvelope::new(
+            Id::new(),
+            first_workspace.id(),
+            "stream.started",
+            1,
+            30,
+            "obs",
+            json!({"workspace": "first"}),
+        )
+        .unwrap();
+        let second_event = EventEnvelope::new(
+            Id::new(),
+            second_workspace.id(),
+            "stream.started",
+            1,
+            40,
+            "obs",
+            json!({"workspace": "second"}),
+        )
+        .unwrap();
+        store.append(&first_event).unwrap();
+        store.append(&second_event).unwrap();
+
+        let first_entries = store.read_after(first_workspace.id(), 0, 10).unwrap();
+        let second_entries = store.read_after(second_workspace.id(), 0, 10).unwrap();
+
+        assert_eq!(first_entries.len(), 1);
+        assert_eq!(first_entries[0].event(), &first_event);
+        assert_eq!(second_entries.len(), 1);
+        assert_eq!(second_entries[0].event(), &second_event);
+    }
+
+    #[test]
     fn reads_events_after_a_checkpoint() {
         let store = SqliteStore::in_memory().unwrap();
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
