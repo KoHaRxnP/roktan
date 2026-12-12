@@ -12,7 +12,7 @@ Deliverables:
 - Rust core host proof of concept.
 - SQLite persistence and migration proof.
 - OBS WebSocket v5 protocol and synchronous adapter vertical slice: message validation, authentication handshake, live connection, scene listing, and scene switching.
-- Durable OBS event-journal handoff, bounded buffering/backpressure, reconnection, and live-instance verification.
+- Durable OBS event-journal handoff, reconnection, and live-instance verification. Bounded in-memory event buffering is implemented; process-crash durability remains provided only after journal ingestion.
 - Packaging/signing investigation and plugin threat model.
 
 Exit criteria:
@@ -132,10 +132,10 @@ The application event-ingestion use case persists each pending integration event
 
 The following work remains before treating the OBS integration as production-ready:
 - Wire the ingestion use case into the supervised host polling loop.
-- Replace the unbounded worker-to-adapter channel with bounded backpressure that never silently drops an event and does not prevent Stop or command completion.
+- Add an explicit connection-establishment deadline and reconnect/backoff with stale-state reporting.
 - Preserve interleaved OBS events while command responses are being read, including under queue saturation.
-- Add deterministic tests for queue saturation, recovery after the consumer resumes, and shutdown while saturated.
+- Strengthen queue saturation tests to avoid timing-based synchronization and verify worker-level command completion while the event queue is saturated.
 - Add explicit connection-establishment deadlines and reconnect/backoff with stale-state reporting.
 - Verify handshake, events, and scene operations against a running OBS instance.
 
-A bounded queue must not be implemented as a blocking send on the socket worker: a full queue could then prevent the worker from receiving Stop and joining cleanly. The transport and command loop need an explicit pending-event state and a non-blocking control path.
+The bounded in-memory queue currently holds up to 256 unacknowledged events. The socket worker pauses reads while it is full and is woken by acknowledgement or shutdown. Events are not silently evicted; however, the queue itself is not durable across process failure.
