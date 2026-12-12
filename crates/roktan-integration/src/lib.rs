@@ -1,10 +1,10 @@
 //! Stable contracts for adapters to external applications and services.
 
 use roktan_core::Id;
-use std::collections::HashSet;
 use roktan_events::EventEnvelope;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 use thiserror::Error;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -186,7 +186,8 @@ pub trait IntegrationAdapter: Send + Sync {
                 "events.duplicate_ack_id",
                 "Acknowledgement contains duplicate event IDs",
                 false,
-            ).expect("static integration error is valid"));
+            )
+            .expect("static integration error is valid"));
         }
         if event_ids.is_empty() {
             return Ok(());
@@ -195,7 +196,8 @@ pub trait IntegrationAdapter: Send + Sync {
             "events.acknowledgement_unsupported",
             "This integration does not support event acknowledgements",
             false,
-        ).expect("static integration error is valid"))
+        )
+        .expect("static integration error is valid"))
     }
 }
 

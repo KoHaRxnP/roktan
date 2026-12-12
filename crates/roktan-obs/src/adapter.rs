@@ -123,14 +123,18 @@ impl ObsAdapter {
                 false,
             ));
         }
-        if event_ids.iter().any(|id| !self.pending_events.iter().any(|event| event.id() == *id)) {
+        if event_ids
+            .iter()
+            .any(|id| !self.pending_events.iter().any(|event| event.id() == *id))
+        {
             return Err(adapter_error(
                 "obs.unknown_ack_id",
                 "Acknowledgement contains an event ID that is not pending",
                 false,
             ));
         }
-        self.pending_events.retain(|event| !unique.contains(&event.id()));
+        self.pending_events
+            .retain(|event| !unique.contains(&event.id()));
         Ok(())
     }
 
@@ -730,11 +734,22 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].event_type(), "obs.scene.program_changed");
         assert_eq!(events[0].payload()["sceneName"], "Live");
-        assert_eq!(adapter.pending_events(100), events, "peek must not consume events");
+        assert_eq!(
+            adapter.pending_events(100),
+            events,
+            "peek must not consume events"
+        );
         assert!(adapter.acknowledge_events(&[Id::new()]).is_err());
-        assert_eq!(adapter.pending_events(100), events, "invalid ACK must retain events");
+        assert_eq!(
+            adapter.pending_events(100),
+            events,
+            "invalid ACK must retain events"
+        );
         adapter.acknowledge_events(&[events[0].id()]).unwrap();
-        assert!(adapter.pending_events(100).is_empty(), "ACK must remove the event");
+        assert!(
+            adapter.pending_events(100).is_empty(),
+            "ACK must remove the event"
+        );
 
         adapter.stop().unwrap();
         server.join().unwrap();

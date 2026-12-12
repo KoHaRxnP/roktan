@@ -130,7 +130,11 @@ impl IntegrationRuntime {
     }
 
     /// Returns pending integration events without acknowledging or removing them.
-    pub fn pending_events(&self, id: &str, limit: usize) -> Result<Vec<EventEnvelope>, RuntimeError> {
+    pub fn pending_events(
+        &self,
+        id: &str,
+        limit: usize,
+    ) -> Result<Vec<EventEnvelope>, RuntimeError> {
         if limit == 0 || limit > 1_000 {
             return Err(RuntimeError::InvalidEventLimit);
         }
