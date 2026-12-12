@@ -126,13 +126,16 @@ Prioritize live reliability and trust, core data/integration contracts, complete
 
 ## 5. Current implementation snapshot
 
-The Rust workspace currently includes an OBS WebSocket v5 adapter with synchronous connection and authentication, plus scene-list and program-scene-switch commands. Protocol and adapter unit tests run in CI.
+The Rust workspace currently includes an OBS WebSocket v5 adapter with a dedicated socket-owning worker, authentication, scene-list and program-scene-switch commands, idle event reception, and retained pending events with explicit acknowledgement.
 
-The following OBS work remains before treating the integration as production-ready:
-- Verify handshake and scene operations against a running OBS instance.
-- Move event reception to a continuously running, supervised event pump.
-- Hand normalized events to the durable event-ingestion path (application use case and SQLite idempotent append are now implemented; runtime polling orchestration remains to be wired into the host).
-- Define bounded connection establishment, reconnect/backoff, and stale-state behavior.
+The application event-ingestion use case persists each pending integration event before acknowledging it. SQLite append is idempotent for identical event IDs and contents and rejects ID reuse with different content. The runtime exposes the adapter event source contract. CI currently exercises the Rust workspace formatting, tests, and Clippy checks.
 
+The following work remains before treating the OBS integration as production-ready:
+- Wire the ingestion use case into the supervised host polling loop.
+- Replace the unbounded worker-to-adapter channel with bounded backpressure that never silently drops an event and does not prevent Stop or command completion.
+- Preserve interleaved OBS events while command responses are being read, including under queue saturation.
+- Add deterministic tests for queue saturation, recovery after the consumer resumes, and shutdown while saturated.
+- Add explicit connection-establishment deadlines and reconnect/backoff with stale-state reporting.
+- Verify handshake, events, and scene operations against a running OBS instance.
 
-The OBS adapter now owns its WebSocket on a dedicated background thread. It receives supported OBS events while idle, and command execution is serialized through that same worker. The integration contract and runtime now expose `pending_events` (non-consuming, limited reads) and `acknowledge_events` (ID-validated removal). The OBS adapter retains events until acknowledged; invalid or duplicate ACK IDs do not remove events. The application use case now pulls pending events through the runtime source port, journals them, and acknowledges only after successful ingestion. SQLite append retries with the same event ID and content return the original sequence; content collisions are rejected. The host still needs to schedule/poll this use case as part of its runtime loop. The transport channel remains in-memory and unbounded, so bounded buffering/backpressure, reconnect/backoff, and live OBS verification remain outstanding.
+A bounded queue must not be implemented as a blocking send on the socket worker: a full queue could then prevent the worker from receiving Stop and joining cleanly. The transport and command loop need an explicit pending-event state and a non-blocking control path.
