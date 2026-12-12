@@ -29,12 +29,22 @@ impl IntegrationDescriptor {
         if api_version == 0 {
             return Err(IntegrationContractError::InvalidApiVersion);
         }
-        Ok(Self { id, display_name, api_version })
+        Ok(Self {
+            id,
+            display_name,
+            api_version,
+        })
     }
 
-    pub fn id(&self) -> &str { &self.id }
-    pub fn display_name(&self) -> &str { &self.display_name }
-    pub fn api_version(&self) -> u16 { self.api_version }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn display_name(&self) -> &str {
+        &self.display_name
+    }
+    pub fn api_version(&self) -> u16 {
+        self.api_version
+    }
 }
 
 fn valid_id(value: &str) -> bool {
@@ -47,9 +57,9 @@ fn valid_id(value: &str) -> bool {
         && namespace
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        && name.bytes().all(|b| {
-            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'
-        })
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -62,11 +72,7 @@ impl Capability {
         if value.is_empty()
             || value.len() > 120
             || !value.bytes().all(|b| {
-                b.is_ascii_lowercase()
-                    || b.is_ascii_digit()
-                    || b == b'.'
-                    || b == b'-'
-                    || b == b'_'
+                b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-' || b == b'_'
             })
             || value.starts_with('.')
             || value.ends_with('.')
@@ -77,7 +83,9 @@ impl Capability {
         Ok(Self(value))
     }
 
-    pub fn as_str(&self) -> &str { &self.0 }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -97,8 +105,12 @@ pub struct IntegrationContext {
 }
 
 impl IntegrationContext {
-    pub fn new(workspace_id: Id) -> Self { Self { workspace_id } }
-    pub fn workspace_id(&self) -> Id { self.workspace_id }
+    pub fn new(workspace_id: Id) -> Self {
+        Self { workspace_id }
+    }
+    pub fn workspace_id(&self) -> Id {
+        self.workspace_id
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -110,11 +122,21 @@ pub struct IntegrationCommand {
 
 impl IntegrationCommand {
     pub fn new(request_id: Id, capability: Capability, input: Value) -> Self {
-        Self { request_id, capability, input }
+        Self {
+            request_id,
+            capability,
+            input,
+        }
     }
-    pub fn request_id(&self) -> Id { self.request_id }
-    pub fn capability(&self) -> &Capability { &self.capability }
-    pub fn input(&self) -> &Value { &self.input }
+    pub fn request_id(&self) -> Id {
+        self.request_id
+    }
+    pub fn capability(&self) -> &Capability {
+        &self.capability
+    }
+    pub fn input(&self) -> &Value {
+        &self.input
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -124,9 +146,15 @@ pub struct IntegrationResponse {
 }
 
 impl IntegrationResponse {
-    pub fn new(request_id: Id, output: Value) -> Self { Self { request_id, output } }
-    pub fn request_id(&self) -> Id { self.request_id }
-    pub fn output(&self) -> &Value { &self.output }
+    pub fn new(request_id: Id, output: Value) -> Self {
+        Self { request_id, output }
+    }
+    pub fn request_id(&self) -> Id {
+        self.request_id
+    }
+    pub fn output(&self) -> &Value {
+        &self.output
+    }
 }
 
 /// Adapters must not bypass host authorization and should bound all I/O with timeouts.
@@ -173,11 +201,7 @@ impl IntegrationError {
         if code.is_empty()
             || code.len() > 80
             || !code.bytes().all(|b| {
-                b.is_ascii_lowercase()
-                    || b.is_ascii_digit()
-                    || b == b'.'
-                    || b == b'_'
-                    || b == b'-'
+                b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'_' || b == b'-'
             })
         {
             return Err(IntegrationContractError::InvalidCapability);
@@ -185,12 +209,22 @@ impl IntegrationError {
         if message.is_empty() || message.len() > 500 {
             return Err(IntegrationContractError::InvalidDisplayName);
         }
-        Ok(Self { code, message, retryable })
+        Ok(Self {
+            code,
+            message,
+            retryable,
+        })
     }
 
-    pub fn code(&self) -> &str { &self.code }
-    pub fn message(&self) -> &str { &self.message }
-    pub fn is_retryable(&self) -> bool { self.retryable }
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+    pub fn is_retryable(&self) -> bool {
+        self.retryable
+    }
 }
 
 #[cfg(test)]
