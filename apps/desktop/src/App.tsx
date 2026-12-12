@@ -43,8 +43,7 @@ export default function App() {
   }
 
   async function selectScene(sceneName: string) {
-    const api = bridge();
-    if (!api) return;
+    if (!isDesktop()) return;
     setError("");
     try {
       await invoke("switch_obs_scene", { sceneName });
@@ -89,7 +88,7 @@ export default function App() {
           <div className="dashboard-grid">
             <section className="panel scene-panel" id="live">
               <div className="panel-header"><div><h3>Scene control</h3><p>Switch the active OBS program scene.</p></div><span className="panel-icon">▧</span></div>
-              {scenes.length > 0 ? <div className="scene-list">{scenes.map((scene) => <button key={scene.name} className={activeScene === scene.sceneName ? "scene-row active" : "scene-row"} onClick={() => selectScene(scene.sceneName)}><span className="scene-thumb">▧</span><span>{scene.sceneName}</span>{activeScene === scene.sceneName && <span className="active-label">ON AIR</span>}</button>)}</div> : <div className="empty-state"><span className="empty-icon">▧</span><strong>No scene data yet</strong><p>Connect OBS and refresh to load your scenes.</p></div>}
+              {scenes.length > 0 ? <div className="scene-list">{scenes.map((scene) => <button key={scene.name} className={activeScene === scene.name ? "scene-row active" : "scene-row"} onClick={() => selectScene(scene.name)}><span className="scene-thumb">▧</span><span>{scene.name}</span></button>)}</div> : <div className="empty-state"><span className="empty-icon">▧</span><strong>No scene data yet</strong><p>Connect OBS and refresh to load your scenes.</p></div>}
             </section>
             <section className="panel activity-panel" id="events">
               <div className="panel-header"><div><h3>Recent activity</h3><p>Events recorded by your workspace.</p></div><span className="panel-icon">≋</span></div>
