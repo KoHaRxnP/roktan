@@ -11,6 +11,13 @@ type RecentEvent = {
   occurredAtUnixMs: number;
   payload: unknown;
 };
+type AutomationRule = {
+  id: string;
+  name: string;
+  eventType: string;
+  action: { type: "switch_obs_scene"; scene_name: string };
+  enabled: boolean;
+};
 
 function isDesktop(): boolean {
   return isTauri();
@@ -21,6 +28,10 @@ export default function App() {
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [activeScene, setActiveScene] = useState("");
   const [recentEvents, setRecentEvents] = useState<RecentEvent[]>([]);
+  const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
+  const [ruleName, setRuleName] = useState("");
+  const [triggerEvent, setTriggerEvent] = useState("stream.started");
+  const [targetScene, setTargetScene] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -35,6 +46,7 @@ export default function App() {
         setRuntimeStatus("disconnected");
         setError(reason instanceof Error ? reason.message : String(reason));
       });
+    void refreshAutomations();
   }, []);
 
   async function refreshEvents() {
@@ -42,6 +54,43 @@ export default function App() {
     try {
       const events = await invoke<RecentEvent[]>("list_recent_events");
       setRecentEvents(events);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  async function refreshAutomations() {
+    if (!isDesktop()) return;
+    try {
+      const rules = await invoke<AutomationRule[]>("list_automation_rules");
+      setAutomationRules(rules);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  async function createAutomation() {
+    if (!isDesktop() || !ruleName.trim() || !targetScene.trim()) return;
+    setError("");
+    try {
+      await invoke("create_automation_rule", {
+        name: ruleName,
+        eventType: triggerEvent,
+        action: { type: "switch_obs_scene", scene_name: targetScene },
+      });
+      setRuleName("");
+      await refreshAutomations();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  async function toggleAutomation(rule: AutomationRule) {
+    if (!isDesktop()) return;
+    setError("");
+    try {
+      await invoke("set_automation_enabled", { ruleId: rule.id, enabled: !rule.enabled });
+      await refreshAutomations();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
@@ -91,7 +140,7 @@ export default function App() {
           <a className="nav-item selected" href="#overview"><span>◫</span> Overview</a>
           <a className="nav-item" href="#live"><span>◉</span> Live control</a>
           <a className="nav-item" href="#events"><span>≋</span> Event timeline</a>
-          <a className="nav-item" href="#automations"><span>⌘</span> Automations <small>SOON</small></a>
+          <a className="nav-item" href="#automations"><span>⌘</span> Automations</a>
           <p className="nav-label integrations-label">CONNECTIONS</p>
           <a className="nav-item" href="#obs"><span className="obs-icon">◉</span> OBS Studio</a>
           <a className="nav-item" href="#plugins"><span>＋</span> Integrations</a>
@@ -121,6 +170,32 @@ export default function App() {
               {recentEvents.length > 0 ? <div className="event-list">{recentEvents.map((event) => <article className="event-row" key={event.sequence}><span className="event-marker" /><div className="event-copy"><strong>{event.eventType.replaceAll(".", " ")}</strong><small>{event.source} · {new Date(event.occurredAtUnixMs).toLocaleTimeString()}</small></div><span className="event-sequence">#{event.sequence}</span></article>)}</div> : <div className="empty-state"><span className="empty-icon">◷</span><strong>Nothing here yet</strong><p>Integration events will appear here as they arrive.</p></div>}
             </section>
           </div>
+
+          <section className="panel automation-panel" id="automations">
+            <div className="panel-header">
+              <div><h3>Automation rules</h3><p>Configure event triggers and OBS scene actions.</p></div>
+              <span className="panel-icon">⌘</span>
+            </div>
+            <div className="automation-notice">
+              Rules are saved locally. Automatic event execution is the next implementation stage.
+            </div>
+            <div className="automation-form">
+              <label>Rule name<input value={ruleName} onChange={(event) => setRuleName(event.target.value)} placeholder="Go live scene" maxLength={100} /></label>
+              <label>When<select value={triggerEvent} onChange={(event) => setTriggerEvent(event.target.value)}>
+                <option value="stream.started">Stream starts</option>
+                <option value="stream.ended">Stream ends</option>
+              </select></label>
+              <label>Switch OBS scene to<input value={targetScene} onChange={(event) => setTargetScene(event.target.value)} placeholder="Live" maxLength={100} /></label>
+              <button className="button-secondary" onClick={createAutomation} disabled={!isDesktop() || !ruleName.trim() || !targetScene.trim()}>Create rule</button>
+            </div>
+            {automationRules.length > 0 ? <div className="automation-list">
+              {automationRules.map((rule) => <article className="automation-row" key={rule.id}>
+                <div className="automation-copy"><strong>{rule.name}</strong><small>{rule.eventType.replaceAll(".", " ")} → {rule.action.scene_name}</small></div>
+                <span className={rule.enabled ? "connection-pill ready" : "connection-pill"}>{rule.enabled ? "ENABLED" : "DISABLED"}</span>
+                <button className="text-button" onClick={() => toggleAutomation(rule)}>{rule.enabled ? "Disable" : "Enable"}</button>
+              </article>)}
+            </div> : <p className="automation-empty">No automation rules have been created.</p>}
+          </section>
 
           <section className="panel integrations-panel" id="obs">
             <div className="panel-header"><div><h3>Your connections</h3><p>Roktan works with the tools you already use.</p></div><button className="text-button">Manage connections ↗</button></div>
