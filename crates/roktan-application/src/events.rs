@@ -168,8 +168,7 @@ where
         }
 
         if !event_ids.is_empty() {
-            self.source
-                .acknowledge_events(integration_id, &event_ids)?;
+            self.source.acknowledge_events(integration_id, &event_ids)?;
         }
 
         Ok(IngestIntegrationEventsResult {
