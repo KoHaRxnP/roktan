@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(result.ingested(), 1);
         assert_eq!(result.last_sequence(), Some(1));
         assert_eq!(result.notified_subscribers(), 1);
-        assert_eq!(result.events(), &[event.clone()]);
+        assert_eq!(result.events(), std::slice::from_ref(&event));
         assert_eq!(receiver.recv().unwrap(), event);
         assert_eq!(source.acknowledged(), vec![event_id]);
         assert!(source.pending.lock().unwrap().is_empty());
