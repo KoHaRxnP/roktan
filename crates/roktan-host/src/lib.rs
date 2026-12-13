@@ -5,8 +5,10 @@
 //! protocol handling to the adapter instead of reimplementing it.
 
 use roktan_application::{
-    CreateWorkspace, CreateWorkspaceError, EventJournal, IngestIntegrationEvents,
-    IngestIntegrationEventsError, WorkspaceRepository, WorkspaceRepositoryError,
+    AutomationRepository, AutomationRepositoryError, AutomationUseCaseError,
+    CreateAutomationRule, CreateWorkspace, CreateWorkspaceError, EventJournal,
+    IngestIntegrationEvents, IngestIntegrationEventsError, ListAutomationRules,
+    SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;
 use roktan_events::{EventEnvelope, EventRouter, EventRouterError};
@@ -182,6 +184,32 @@ impl RoktanHost {
         self.execute_obs("scene.switch", json!({ "scene_name": scene_name.into() }))
     }
 
+    /// Creates an enabled event-triggered automation rule in this host's workspace.
+    pub fn create_automation_rule(
+        &self,
+        name: impl Into<String>,
+        event_type: impl Into<String>,
+        action: AutomationAction,
+    ) -> Result<AutomationRule, HostError> {
+        Ok(CreateAutomationRule::new(self.store.as_ref())
+            .execute(self.workspace_id, name, event_type, action)?)
+    }
+
+    /// Lists automation rules belonging only to this host's workspace.
+    pub fn list_automation_rules(&self) -> Result<Vec<AutomationRule>, HostError> {
+        Ok(ListAutomationRules::new(self.store.as_ref()).execute(self.workspace_id)?)
+    }
+
+    /// Enables or disables a rule. Returns None when it is not in this workspace.
+    pub fn set_automation_enabled(
+        &self,
+        rule_id: Id,
+        enabled: bool,
+    ) -> Result<Option<AutomationRule>, HostError> {
+        Ok(SetAutomationEnabled::new(self.store.as_ref())
+            .execute(self.workspace_id, rule_id, enabled)?)
+    }
+
     /// Returns the most recent background-ingestion error, if any.
     pub fn last_ingestion_error(&self) -> Option<String> {
         self.last_ingestion_error
@@ -217,6 +245,10 @@ pub enum HostError {
     #[error(transparent)]
     CreateWorkspace(#[from] CreateWorkspaceError),
     #[error(transparent)]
+    AutomationRepository(#[from] AutomationRepositoryError),
+    #[error(transparent)]
+    Automation(#[from] AutomationUseCaseError),
+    #[error(transparent)]
     Runtime(#[from] RuntimeError),
     #[error(transparent)]
     Integration(#[from] IntegrationError),
@@ -240,7 +272,7 @@ pub enum HostError {
 mod tests {
     use super::*;
     use roktan_application::WorkspaceRepository;
-    use roktan_domain::Workspace;
+    use roktan_domain::{AutomationAction, AutomationRule, Workspace};
     use roktan_integration::IntegrationState;
 
     fn config() -> ObsAdapterConfig {

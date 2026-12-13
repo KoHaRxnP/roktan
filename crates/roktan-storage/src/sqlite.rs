@@ -1,8 +1,9 @@
 use roktan_application::{
-    EventJournal, EventJournalEntry, WorkspaceRepository, WorkspaceRepositoryError,
+    AutomationRepository, AutomationRepositoryError, EventJournal, EventJournalEntry,
+    WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;
-use roktan_domain::Workspace;
+use roktan_domain::{AutomationAction, AutomationRule, Workspace};
 use roktan_events::EventEnvelope;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
@@ -29,6 +30,20 @@ CREATE TABLE IF NOT EXISTS event_journal (
 
 CREATE INDEX IF NOT EXISTS idx_event_journal_workspace_sequence
     ON event_journal(workspace_id, sequence);
+
+CREATE TABLE IF NOT EXISTS automation_rules (
+    id TEXT PRIMARY KEY NOT NULL,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 100),
+    event_type TEXT NOT NULL,
+    action_json TEXT NOT NULL,
+    enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)),
+    created_at_unix_ms INTEGER NOT NULL CHECK(created_at_unix_ms >= 0),
+    updated_at_unix_ms INTEGER NOT NULL CHECK(updated_at_unix_ms >= created_at_unix_ms)
+);
+
+CREATE INDEX IF NOT EXISTS idx_automation_rules_workspace_enabled
+    ON automation_rules(workspace_id, enabled, created_at_unix_ms);
 ";
 
 /// A SQLite-backed local store. A mutex serializes access to its connection.
@@ -283,6 +298,97 @@ impl EventJournal for SqliteStore {
             Ok(EventJournalEntry::new(sequence, event))
         })
         .collect()
+    }
+}
+
+impl AutomationRepository for SqliteStore {
+    fn insert(&self, rule: &AutomationRule) -> Result<(), AutomationRepositoryError> {
+        let connection = self.connection.lock()
+            .map_err(|_| AutomationRepositoryError::new("SQLite connection lock poisoned"))?;
+        let action = serde_json::to_string(rule.action())
+            .map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+        connection.execute(
+            "INSERT INTO automation_rules
+             (id, workspace_id, name, event_type, action_json, enabled, created_at_unix_ms, updated_at_unix_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                rule.id().to_string(), rule.workspace_id().to_string(), rule.name(),
+                rule.event_type(), action, i64::from(rule.enabled()),
+                rule.created_at_unix_ms(), rule.updated_at_unix_ms()
+            ],
+        ).map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+        Ok(())
+    }
+
+    fn list(&self, workspace_id: Id) -> Result<Vec<AutomationRule>, AutomationRepositoryError> {
+        let connection = self.connection.lock()
+            .map_err(|_| AutomationRepositoryError::new("SQLite connection lock poisoned"))?;
+        let mut statement = connection.prepare(
+            "SELECT id, workspace_id, name, event_type, action_json, enabled,
+                    created_at_unix_ms, updated_at_unix_ms
+             FROM automation_rules WHERE workspace_id = ?1
+             ORDER BY created_at_unix_ms ASC, id ASC"
+        ).map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+        let rows = statement.query_map([workspace_id.to_string()], |row| {
+            Ok((
+                row.get::<_, String>(0)?, row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?, row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?, row.get::<_, bool>(5)?,
+                row.get::<_, i64>(6)?, row.get::<_, i64>(7)?
+            ))
+        }).map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+
+        rows.map(|row| {
+            let (id, workspace, name, event_type, action, enabled, created, updated) =
+                row.map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+            let action: AutomationAction = serde_json::from_str(&action)
+                .map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+            let mut rule = AutomationRule::new(
+                Id::parse(&id).map_err(|error| AutomationRepositoryError::new(error.to_string()))?,
+                Id::parse(&workspace).map_err(|error| AutomationRepositoryError::new(error.to_string()))?,
+                name, event_type, action, enabled, created
+            ).map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+            rule.set_enabled(enabled, updated)
+                .map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+            Ok(rule)
+        }).collect()
+    }
+
+    fn set_enabled(
+        &self, workspace_id: Id, rule_id: Id, enabled: bool, updated_at_unix_ms: i64,
+    ) -> Result<Option<AutomationRule>, AutomationRepositoryError> {
+        let connection = self.connection.lock()
+            .map_err(|_| AutomationRepositoryError::new("SQLite connection lock poisoned"))?;
+        let current = connection.query_row(
+            "SELECT id, workspace_id, name, event_type, action_json, enabled,
+                    created_at_unix_ms, updated_at_unix_ms
+             FROM automation_rules WHERE workspace_id = ?1 AND id = ?2",
+            params![workspace_id.to_string(), rule_id.to_string()],
+            |row| Ok((
+                row.get::<_, String>(0)?, row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?, row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?, row.get::<_, bool>(5)?,
+                row.get::<_, i64>(6)?, row.get::<_, i64>(7)?
+            ))
+        ).optional().map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+        let Some((id, workspace, name, event_type, action, current_enabled, created, updated)) = current else {
+            return Ok(None);
+        };
+        let action: AutomationAction = serde_json::from_str(&action)
+            .map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+        let mut rule = AutomationRule::new(
+            Id::parse(&id).map_err(|error| AutomationRepositoryError::new(error.to_string()))?,
+            Id::parse(&workspace).map_err(|error| AutomationRepositoryError::new(error.to_string()))?,
+            name, event_type, action, current_enabled, created
+        ).map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+        rule.set_enabled(enabled, updated_at_unix_ms)
+            .map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+        connection.execute(
+            "UPDATE automation_rules SET enabled = ?1, updated_at_unix_ms = ?2
+             WHERE workspace_id = ?3 AND id = ?4",
+            params![i64::from(enabled), updated_at_unix_ms, workspace_id.to_string(), rule_id.to_string()]
+        ).map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+        Ok(Some(rule))
     }
 }
 
