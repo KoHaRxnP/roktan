@@ -26,6 +26,7 @@ impl AutomationAction {
 
 /// A workspace-scoped event trigger and one explicitly typed action.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AutomationRule {
     id: Id,
     workspace_id: Id,
