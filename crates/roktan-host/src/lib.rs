@@ -5,7 +5,7 @@
 //! protocol handling to the adapter instead of reimplementing it.
 
 use roktan_application::{
-    AutomationRepository, AutomationRepositoryError, AutomationUseCaseError, CreateAutomationRule,
+    AutomationRepositoryError, AutomationUseCaseError, CreateAutomationRule,
     CreateWorkspace, CreateWorkspaceError, EventJournal, IngestIntegrationEvents,
     IngestIntegrationEventsError, ListAutomationRules, SetAutomationEnabled, WorkspaceRepository,
     WorkspaceRepositoryError,
@@ -298,7 +298,7 @@ mod tests {
     fn host_registers_obs_without_connecting_until_started() {
         let store = Arc::new(SqliteStore::in_memory().unwrap());
         let workspace = Workspace::new(Id::new(), "Studio", 1).unwrap();
-        WorkspaceRepository::insert(&store, &workspace).unwrap();
+        WorkspaceRepository::insert(store.as_ref(), &workspace).unwrap();
 
         let host = RoktanHost::new(store, workspace.id(), config()).unwrap();
 
