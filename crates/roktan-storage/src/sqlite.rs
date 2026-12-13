@@ -473,8 +473,8 @@ mod tests {
         let store = SqliteStore::in_memory().unwrap();
         let first = Workspace::new(Id::new(), "First", 10).unwrap();
         let second = Workspace::new(Id::new(), "Second", 20).unwrap();
-        store.insert(&first).unwrap();
-        store.insert(&second).unwrap();
+        WorkspaceRepository::insert(&store, &first).unwrap();
+        WorkspaceRepository::insert(&store, &second).unwrap();
 
         let rule = AutomationRule::new(
             Id::new(),
@@ -488,7 +488,7 @@ mod tests {
             30,
         )
         .unwrap();
-        store.insert(&rule).unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
 
         let first_rules = store.list(first.id()).unwrap();
         let second_rules = store.list(second.id()).unwrap();
@@ -501,8 +501,8 @@ mod tests {
         let store = SqliteStore::in_memory().unwrap();
         let first = Workspace::new(Id::new(), "First", 10).unwrap();
         let second = Workspace::new(Id::new(), "Second", 20).unwrap();
-        store.insert(&first).unwrap();
-        store.insert(&second).unwrap();
+        WorkspaceRepository::insert(&store, &first).unwrap();
+        WorkspaceRepository::insert(&store, &second).unwrap();
         let rule = AutomationRule::new(
             Id::new(),
             first.id(),
@@ -515,7 +515,7 @@ mod tests {
             30,
         )
         .unwrap();
-        store.insert(&rule).unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
 
         assert!(store
             .set_enabled(second.id(), rule.id(), false, 40)
@@ -547,8 +547,8 @@ mod tests {
         let first = Workspace::new(Id::new(), "First", 10).unwrap();
         let second = Workspace::new(Id::new(), "Second", 20).unwrap();
 
-        store.insert(&second).unwrap();
-        store.insert(&first).unwrap();
+        WorkspaceRepository::insert(&store, &second).unwrap();
+        WorkspaceRepository::insert(&store, &first).unwrap();
 
         let listed = store.list().unwrap();
         assert_eq!(listed, vec![first, second]);
@@ -564,7 +564,7 @@ mod tests {
     fn appends_and_reads_events_in_sequence_order() {
         let store = SqliteStore::in_memory().unwrap();
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
-        store.insert(&workspace).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
 
         let first = EventEnvelope::new(
             Id::new(),
@@ -602,7 +602,7 @@ mod tests {
     fn appending_identical_event_is_idempotent() {
         let store = SqliteStore::in_memory().unwrap();
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
-        store.insert(&workspace).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
         let event = EventEnvelope::new(
             Id::new(),
             workspace.id(),
@@ -625,7 +625,7 @@ mod tests {
     fn rejects_reused_event_id_with_different_content() {
         let store = SqliteStore::in_memory().unwrap();
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
-        store.insert(&workspace).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
         let event_id = Id::new();
         let original = EventEnvelope::new(
             event_id,
@@ -660,8 +660,8 @@ mod tests {
         let store = SqliteStore::in_memory().unwrap();
         let first_workspace = Workspace::new(Id::new(), "First", 10).unwrap();
         let second_workspace = Workspace::new(Id::new(), "Second", 20).unwrap();
-        store.insert(&first_workspace).unwrap();
-        store.insert(&second_workspace).unwrap();
+        WorkspaceRepository::insert(&store, &first_workspace).unwrap();
+        WorkspaceRepository::insert(&store, &second_workspace).unwrap();
 
         let first_event = EventEnvelope::new(
             Id::new(),
@@ -699,7 +699,7 @@ mod tests {
     fn reads_events_after_a_checkpoint() {
         let store = SqliteStore::in_memory().unwrap();
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
-        store.insert(&workspace).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
         let event = EventEnvelope::new(
             Id::new(),
             workspace.id(),
@@ -722,7 +722,7 @@ mod tests {
     fn ingests_event_durably_before_notifying_subscribers() {
         let store = SqliteStore::in_memory().unwrap();
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
-        store.insert(&workspace).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
         let router = roktan_events::EventRouter::new();
         let receiver = router.subscribe().unwrap();
         let use_case = IngestEvent::new(&store, router);
