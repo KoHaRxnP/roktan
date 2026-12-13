@@ -477,10 +477,17 @@ mod tests {
         store.insert(&second).unwrap();
 
         let rule = AutomationRule::new(
-            Id::new(), first.id(), "Switch to live", "stream.started",
-            AutomationAction::SwitchObsScene { scene_name: "Live".into() },
-            true, 30,
-        ).unwrap();
+            Id::new(),
+            first.id(),
+            "Switch to live",
+            "stream.started",
+            AutomationAction::SwitchObsScene {
+                scene_name: "Live".into(),
+            },
+            true,
+            30,
+        )
+        .unwrap();
         store.insert(&rule).unwrap();
 
         let first_rules = store.list(first.id()).unwrap();
@@ -497,14 +504,27 @@ mod tests {
         store.insert(&first).unwrap();
         store.insert(&second).unwrap();
         let rule = AutomationRule::new(
-            Id::new(), first.id(), "Switch to live", "stream.started",
-            AutomationAction::SwitchObsScene { scene_name: "Live".into() },
-            true, 30,
-        ).unwrap();
+            Id::new(),
+            first.id(),
+            "Switch to live",
+            "stream.started",
+            AutomationAction::SwitchObsScene {
+                scene_name: "Live".into(),
+            },
+            true,
+            30,
+        )
+        .unwrap();
         store.insert(&rule).unwrap();
 
-        assert!(store.set_enabled(second.id(), rule.id(), false, 40).unwrap().is_none());
-        let updated = store.set_enabled(first.id(), rule.id(), false, 40).unwrap().unwrap();
+        assert!(store
+            .set_enabled(second.id(), rule.id(), false, 40)
+            .unwrap()
+            .is_none());
+        let updated = store
+            .set_enabled(first.id(), rule.id(), false, 40)
+            .unwrap()
+            .unwrap();
         assert!(!updated.enabled());
         assert_eq!(updated.updated_at_unix_ms(), 40);
         assert!(store.set_enabled(first.id(), rule.id(), true, 39).is_err());
