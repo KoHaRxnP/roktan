@@ -118,9 +118,10 @@ impl IntegrationEventSourceError {
     }
 }
 
-/// Pulls pending events from an integration, journals each event, then acknowledges it.
-/// Delivery to in-process subscribers is at-least-once if a failure occurs between
-/// journal append/publication and adapter acknowledgement.
+/// Pulls a batch from an integration, journals every event, then acknowledges the
+/// complete batch. If any append fails, no event in that batch is acknowledged.
+/// Delivery to in-process subscribers is at-least-once if a failure occurs after
+/// publication but before the batch acknowledgement.
 pub struct IngestIntegrationEvents<'a, J, S> {
     journal: &'a J,
     source: &'a S,
@@ -227,6 +228,7 @@ mod tests {
     struct FakeJournal {
         next_sequence: Mutex<i64>,
         fail_append: bool,
+        fail_after_first: bool,
     }
 
     impl FakeJournal {
@@ -234,16 +236,25 @@ mod tests {
             Self {
                 next_sequence: Mutex::new(0),
                 fail_append,
+                fail_after_first: false,
+            }
+        }
+
+        fn fail_after_first() -> Self {
+            Self {
+                next_sequence: Mutex::new(0),
+                fail_append: false,
+                fail_after_first: true,
             }
         }
     }
 
     impl EventJournal for FakeJournal {
         fn append(&self, _: &EventEnvelope) -> Result<i64, WorkspaceRepositoryError> {
-            if self.fail_append {
+            let mut sequence = self.next_sequence.lock().unwrap();
+            if self.fail_append || (self.fail_after_first && *sequence >= 1) {
                 return Err(WorkspaceRepositoryError::new("append failed"));
             }
-            let mut sequence = self.next_sequence.lock().unwrap();
             *sequence += 1;
             Ok(*sequence)
         }
@@ -360,6 +371,24 @@ mod tests {
         ));
         assert!(source.acknowledged().is_empty());
         assert_eq!(source.pending.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn does_not_acknowledge_any_event_when_a_later_batch_append_fails() {
+        let first = event();
+        let second = event();
+        let journal = FakeJournal::fail_after_first();
+        let source = FakeSource::new(vec![first, second]);
+        let use_case = IngestIntegrationEvents::new(&journal, &source, EventRouter::new());
+
+        assert!(matches!(
+            use_case.execute("obs", 10),
+            Err(IngestIntegrationEventsError::Ingest(
+                IngestEventError::Journal(_)
+            ))
+        ));
+        assert!(source.acknowledged().is_empty());
+        assert_eq!(source.pending.lock().unwrap().len(), 2);
     }
 
     #[test]
