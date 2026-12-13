@@ -105,7 +105,9 @@ The first persisted automation slice is implemented in the Rust domain, applicat
 - The desktop UI can create rules and enable or disable them.
 - The UI currently offers the normalized OBS stream-state event, which is emitted by the existing OBS adapter.
 
-This is rule configuration only. Automatic event evaluation, action dispatch, execution history, payload conditions, approval policies, rate limits, retries, and loop protection are not yet implemented. The UI explicitly reports this limitation; creating or enabling a rule does not currently execute it.
+Event evaluation and the first action dispatcher are now active in the host ingestion loop. After an OBS event is journaled and acknowledged, the host loads enabled rules for that event's workspace, matches the normalized event type exactly, and dispatches the typed OBS scene-switch action through the integration runtime's declared `scene.switch` capability. Action failures are surfaced in the OBS status error field; the triggering event remains in the journal. A direct scene-change → scene-switch rule is rejected to prevent the obvious self-triggering loop.
+
+Execution history, crash-safe action claims, payload conditions, approval policies, rate limits, bounded retries, and generalized loop protection are not yet implemented. A failure after the adapter acknowledges an event can therefore leave a durable triggering event without an automatic action retry.
 
 ## 7. Safety and reliability controls
 

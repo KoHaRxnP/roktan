@@ -5,7 +5,8 @@
 //! protocol handling to the adapter instead of reimplementing it.
 
 use roktan_application::{
-    AutomationRepositoryError, AutomationUseCaseError, CreateAutomationRule, CreateWorkspace,
+    AutomationRepository, AutomationRepositoryError, AutomationUseCaseError,
+    CreateAutomationRule, CreateWorkspace,
     CreateWorkspaceError, EventJournal, IngestIntegrationEvents, IngestIntegrationEventsError,
     ListAutomationRules, SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
 };
@@ -115,9 +116,20 @@ impl RoktanHost {
                     IngestIntegrationEvents::new(store.as_ref(), runtime.as_ref(), router);
                 while !stop_requested.load(Ordering::Acquire) {
                     match ingestion.execute(OBS_INTEGRATION_ID, EVENT_BATCH_SIZE) {
-                        Ok(_) => {
+                        Ok(result) => {
                             if let Ok(mut last_error) = last_error.lock() {
                                 *last_error = None;
+                            }
+                            for event in result.events() {
+                                if let Err(error) = execute_automations_for_event(
+                                    store.as_ref(),
+                                    runtime.as_ref(),
+                                    event,
+                                ) {
+                                    if let Ok(mut last_error) = last_error.lock() {
+                                        *last_error = Some(error);
+                                    }
+                                }
                             }
                         }
                         Err(error) => {
@@ -235,6 +247,40 @@ impl RoktanHost {
         let response = self.runtime.execute(OBS_INTEGRATION_ID, command)?;
         Ok(response.output().clone())
     }
+}
+
+
+/// Evaluates exact-match rules only after their triggering events have been journaled.
+/// Action failures are surfaced through the host's ingestion error status; the triggering
+/// event remains durable even when an external action fails.
+fn execute_automations_for_event(
+    store: &SqliteStore,
+    runtime: &IntegrationRuntime,
+    event: &EventEnvelope,
+) -> Result<usize, String> {
+    let rules = AutomationRepository::list(store, event.workspace_id())
+        .map_err(|error| error.to_string())?;
+    let mut executed = 0;
+
+    for rule in rules.iter().filter(|rule| rule.matches(event.event_type())) {
+        match rule.action() {
+            AutomationAction::SwitchObsScene { scene_name } => {
+                let capability = Capability::new("scene.switch")
+                    .map_err(|error| error.to_string())?;
+                let command = IntegrationCommand::new(
+                    Id::new(),
+                    capability,
+                    json!({ "scene_name": scene_name }),
+                );
+                runtime
+                    .execute(OBS_INTEGRATION_ID, command)
+                    .map_err(|error| format!("Automation '{}' failed: {error}", rule.name()))?;
+                executed += 1;
+            }
+        }
+    }
+
+    Ok(executed)
 }
 
 impl Drop for RoktanHost {

@@ -68,6 +68,11 @@ impl AutomationRule {
         if created_at_unix_ms < 0 {
             return Err(AutomationRuleError::InvalidTimestamp);
         }
+        if event_type == "obs.scene.program_changed"
+            && matches!(action, AutomationAction::SwitchObsScene { .. })
+        {
+            return Err(AutomationRuleError::ActionWouldCreateEventLoop);
+        }
         action.validate()?;
 
         Ok(Self {
@@ -149,6 +154,8 @@ pub enum AutomationRuleError {
     InvalidEventType,
     #[error("automation action configuration is invalid")]
     InvalidAction,
+    #[error("switching the program scene cannot be triggered by a program-scene change")]
+    ActionWouldCreateEventLoop,
     #[error("automation timestamp is invalid or moves backwards")]
     InvalidTimestamp,
 }
@@ -176,6 +183,25 @@ mod tests {
         assert!(!rule.matches("stream.ended"));
         rule.set_enabled(false, 11).unwrap();
         assert!(!rule.matches("stream.started"));
+    }
+
+    #[test]
+    fn rejects_direct_scene_switch_event_loop() {
+        assert_eq!(
+            AutomationRule::new(
+                Id::new(),
+                Id::new(),
+                "Loop",
+                "obs.scene.program_changed",
+                AutomationAction::SwitchObsScene {
+                    scene_name: "Live".into(),
+                },
+                true,
+                1,
+            )
+            .unwrap_err(),
+            AutomationRuleError::ActionWouldCreateEventLoop
+        );
     }
 
     #[test]

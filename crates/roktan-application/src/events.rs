@@ -78,6 +78,10 @@ impl IngestEventResult {
     pub fn notified_subscribers(&self) -> usize {
         self.notified_subscribers
     }
+    #[must_use]
+    pub fn events(&self) -> &[EventEnvelope] {
+        &self.events
+    }
 }
 
 #[derive(Debug, Error)]
@@ -154,6 +158,7 @@ where
         let mut ingested = 0;
         let mut last_sequence = None;
         let mut notified_subscribers = 0;
+        let mut processed_events = Vec::with_capacity(pending.len());
 
         for event in pending {
             let result = IngestEvent::new(self.journal, self.router.clone()).execute(&event)?;
@@ -162,21 +167,24 @@ where
             ingested += 1;
             last_sequence = Some(result.sequence());
             notified_subscribers += result.notified_subscribers();
+            processed_events.push(event);
         }
 
         Ok(IngestIntegrationEventsResult {
             ingested,
             last_sequence,
             notified_subscribers,
+            events: processed_events,
         })
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IngestIntegrationEventsResult {
     ingested: usize,
     last_sequence: Option<i64>,
     notified_subscribers: usize,
+    events: Vec<EventEnvelope>,
 }
 
 impl IngestIntegrationEventsResult {
@@ -326,6 +334,7 @@ mod tests {
         assert_eq!(result.ingested(), 1);
         assert_eq!(result.last_sequence(), Some(1));
         assert_eq!(result.notified_subscribers(), 1);
+        assert_eq!(result.events(), &[event.clone()]);
         assert_eq!(receiver.recv().unwrap(), event);
         assert_eq!(source.acknowledged(), vec![event_id]);
         assert!(source.pending.lock().unwrap().is_empty());
