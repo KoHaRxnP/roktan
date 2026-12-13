@@ -78,10 +78,6 @@ impl IngestEventResult {
     pub fn notified_subscribers(&self) -> usize {
         self.notified_subscribers
     }
-    #[must_use]
-    pub fn events(&self) -> &[EventEnvelope] {
-        &self.events
-    }
 }
 
 #[derive(Debug, Error)]
@@ -199,6 +195,10 @@ impl IngestIntegrationEventsResult {
     #[must_use]
     pub fn notified_subscribers(&self) -> usize {
         self.notified_subscribers
+    }
+    #[must_use]
+    pub fn events(&self) -> &[EventEnvelope] {
+        &self.events
     }
 }
 
