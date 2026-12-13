@@ -192,8 +192,12 @@ impl RoktanHost {
         event_type: impl Into<String>,
         action: AutomationAction,
     ) -> Result<AutomationRule, HostError> {
-        Ok(CreateAutomationRule::new(self.store.as_ref())
-            .execute(self.workspace_id, name, event_type, action)?)
+        Ok(CreateAutomationRule::new(self.store.as_ref()).execute(
+            self.workspace_id,
+            name,
+            event_type,
+            action,
+        )?)
     }
 
     /// Lists automation rules belonging only to this host's workspace.
@@ -207,8 +211,11 @@ impl RoktanHost {
         rule_id: Id,
         enabled: bool,
     ) -> Result<Option<AutomationRule>, HostError> {
-        Ok(SetAutomationEnabled::new(self.store.as_ref())
-            .execute(self.workspace_id, rule_id, enabled)?)
+        Ok(SetAutomationEnabled::new(self.store.as_ref()).execute(
+            self.workspace_id,
+            rule_id,
+            enabled,
+        )?)
     }
 
     /// Returns the most recent background-ingestion error, if any.
