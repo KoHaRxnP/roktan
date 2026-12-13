@@ -280,7 +280,7 @@ pub enum HostError {
 mod tests {
     use super::*;
     use roktan_application::WorkspaceRepository;
-    use roktan_domain::{AutomationAction, AutomationRule, Workspace};
+    use roktan_domain::Workspace;
     use roktan_integration::IntegrationState;
 
     fn config() -> ObsAdapterConfig {
@@ -298,7 +298,7 @@ mod tests {
     fn host_registers_obs_without_connecting_until_started() {
         let store = Arc::new(SqliteStore::in_memory().unwrap());
         let workspace = Workspace::new(Id::new(), "Studio", 1).unwrap();
-        store.insert(&workspace).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
 
         let host = RoktanHost::new(store, workspace.id(), config()).unwrap();
 
