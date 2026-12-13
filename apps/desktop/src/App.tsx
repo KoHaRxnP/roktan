@@ -30,7 +30,7 @@ export default function App() {
   const [recentEvents, setRecentEvents] = useState<RecentEvent[]>([]);
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
   const [ruleName, setRuleName] = useState("");
-  const [triggerEvent, setTriggerEvent] = useState("stream.started");
+  const [triggerEvent, setTriggerEvent] = useState("obs.stream.state_changed");
   const [targetScene, setTargetScene] = useState("");
   const [error, setError] = useState("");
 
@@ -182,8 +182,7 @@ export default function App() {
             <div className="automation-form">
               <label>Rule name<input value={ruleName} onChange={(event) => setRuleName(event.target.value)} placeholder="Go live scene" maxLength={100} /></label>
               <label>When<select value={triggerEvent} onChange={(event) => setTriggerEvent(event.target.value)}>
-                <option value="stream.started">Stream starts</option>
-                <option value="stream.ended">Stream ends</option>
+                <option value="obs.stream.state_changed">OBS stream state changes</option>
               </select></label>
               <label>Switch OBS scene to<input value={targetScene} onChange={(event) => setTargetScene(event.target.value)} placeholder="Live" maxLength={100} /></label>
               <button className="button-secondary" onClick={createAutomation} disabled={!isDesktop() || !ruleName.trim() || !targetScene.trim()}>Create rule</button>

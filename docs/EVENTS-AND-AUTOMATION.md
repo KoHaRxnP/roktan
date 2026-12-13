@@ -95,6 +95,18 @@ flowchart LR
   V --> R["Record Outcome"]
 ```
 
+### Current implementation status
+
+The first persisted automation slice is implemented in the Rust domain, application, SQLite, host, and Tauri desktop layers:
+
+- Rules are scoped to a workspace and stored in SQLite.
+- The trigger currently matches one exact normalized event type.
+- The currently supported action is a typed OBS program-scene switch.
+- The desktop UI can create rules and enable or disable them.
+- The UI currently offers the normalized OBS stream-state event, which is emitted by the existing OBS adapter.
+
+This is rule configuration only. Automatic event evaluation, action dispatch, execution history, payload conditions, approval policies, rate limits, retries, and loop protection are not yet implemented. The UI explicitly reports this limitation; creating or enabling a rule does not currently execute it.
+
 ## 7. Safety and reliability controls
 
 - Every action declares its side-effect category.
