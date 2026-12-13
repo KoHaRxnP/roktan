@@ -381,6 +381,8 @@ impl AutomationRepository for SqliteStore {
             Id::parse(&workspace).map_err(|error| AutomationRepositoryError::new(error.to_string()))?,
             name, event_type, action, current_enabled, created
         ).map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
+        rule.set_enabled(current_enabled, updated)
+            .map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
         rule.set_enabled(enabled, updated_at_unix_ms)
             .map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
         connection.execute(
@@ -406,6 +408,48 @@ mod tests {
     use roktan_domain::Workspace;
     use roktan_events::EventEnvelope;
     use serde_json::json;
+
+    #[test]
+    fn persists_and_lists_automation_rules_with_workspace_isolation() {
+        let store = SqliteStore::in_memory().unwrap();
+        let first = Workspace::new(Id::new(), "First", 10).unwrap();
+        let second = Workspace::new(Id::new(), "Second", 20).unwrap();
+        store.insert(&first).unwrap();
+        store.insert(&second).unwrap();
+
+        let rule = AutomationRule::new(
+            Id::new(), first.id(), "Switch to live", "stream.started",
+            AutomationAction::SwitchObsScene { scene_name: "Live".into() },
+            true, 30,
+        ).unwrap();
+        store.insert(&rule).unwrap();
+
+        let first_rules = store.list(first.id()).unwrap();
+        let second_rules = store.list(second.id()).unwrap();
+        assert_eq!(first_rules, vec![rule]);
+        assert!(second_rules.is_empty());
+    }
+
+    #[test]
+    fn updates_automation_enabled_state_and_rejects_cross_workspace_access() {
+        let store = SqliteStore::in_memory().unwrap();
+        let first = Workspace::new(Id::new(), "First", 10).unwrap();
+        let second = Workspace::new(Id::new(), "Second", 20).unwrap();
+        store.insert(&first).unwrap();
+        store.insert(&second).unwrap();
+        let rule = AutomationRule::new(
+            Id::new(), first.id(), "Switch to live", "stream.started",
+            AutomationAction::SwitchObsScene { scene_name: "Live".into() },
+            true, 30,
+        ).unwrap();
+        store.insert(&rule).unwrap();
+
+        assert!(store.set_enabled(second.id(), rule.id(), false, 40).unwrap().is_none());
+        let updated = store.set_enabled(first.id(), rule.id(), false, 40).unwrap().unwrap();
+        assert!(!updated.enabled());
+        assert_eq!(updated.updated_at_unix_ms(), 40);
+        assert!(store.set_enabled(first.id(), rule.id(), true, 39).is_err());
+    }
 
     #[test]
     fn persists_workspace_through_application_use_case() {

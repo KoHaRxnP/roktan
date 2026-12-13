@@ -11,6 +11,7 @@ use roktan_application::{
     SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;
+use roktan_domain::{AutomationAction, AutomationRule};
 use roktan_events::{EventEnvelope, EventRouter, EventRouterError};
 use roktan_integration::{
     Capability, IntegrationCommand, IntegrationContractError, IntegrationError,
