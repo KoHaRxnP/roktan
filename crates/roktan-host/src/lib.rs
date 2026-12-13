@@ -5,10 +5,10 @@
 //! protocol handling to the adapter instead of reimplementing it.
 
 use roktan_application::{
-    AutomationRepository, AutomationRepositoryError, AutomationUseCaseError,
-    CreateAutomationRule, CreateWorkspace,
-    CreateWorkspaceError, EventJournal, IngestIntegrationEvents, IngestIntegrationEventsError,
-    ListAutomationRules, SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
+    AutomationRepository, AutomationRepositoryError, AutomationUseCaseError, CreateAutomationRule,
+    CreateWorkspace, CreateWorkspaceError, EventJournal, IngestIntegrationEvents,
+    IngestIntegrationEventsError, ListAutomationRules, SetAutomationEnabled, WorkspaceRepository,
+    WorkspaceRepositoryError,
 };
 use roktan_core::Id;
 use roktan_domain::{AutomationAction, AutomationRule};
@@ -265,8 +265,8 @@ fn execute_automations_for_event(
     for rule in rules.iter().filter(|rule| rule.matches(event.event_type())) {
         match rule.action() {
             AutomationAction::SwitchObsScene { scene_name } => {
-                let capability = Capability::new("scene.switch")
-                    .map_err(|error| error.to_string())?;
+                let capability =
+                    Capability::new("scene.switch").map_err(|error| error.to_string())?;
                 let command = IntegrationCommand::new(
                     Id::new(),
                     capability,
