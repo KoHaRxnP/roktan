@@ -249,7 +249,6 @@ impl RoktanHost {
     }
 }
 
-
 /// Evaluates exact-match rules only after their triggering events have been journaled.
 /// Action failures are surfaced through the host's ingestion error status; the triggering
 /// event remains durable even when an external action fails.
