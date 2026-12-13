@@ -156,14 +156,19 @@ where
         let mut notified_subscribers = 0;
         let mut processed_events = Vec::with_capacity(pending.len());
 
+        let mut event_ids = Vec::with_capacity(pending.len());
         for event in pending {
             let result = IngestEvent::new(self.journal, self.router.clone()).execute(&event)?;
-            self.source
-                .acknowledge_events(integration_id, &[event.id()])?;
             ingested += 1;
             last_sequence = Some(result.sequence());
             notified_subscribers += result.notified_subscribers();
+            event_ids.push(event.id());
             processed_events.push(event);
+        }
+
+        if !event_ids.is_empty() {
+            self.source
+                .acknowledge_events(integration_id, &event_ids)?;
         }
 
         Ok(IngestIntegrationEventsResult {
