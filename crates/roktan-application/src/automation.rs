@@ -60,15 +60,8 @@ where
         action: AutomationAction,
     ) -> Result<AutomationRule, AutomationUseCaseError> {
         let now = now_unix_ms()?;
-        let rule = AutomationRule::new(
-            Id::new(),
-            workspace_id,
-            name,
-            event_type,
-            action,
-            true,
-            now,
-        )?;
+        let rule =
+            AutomationRule::new(Id::new(), workspace_id, name, event_type, action, true, now)?;
         self.repository.insert(&rule)?;
         Ok(rule)
     }
@@ -87,10 +80,7 @@ where
         Self { repository }
     }
 
-    pub fn execute(
-        &self,
-        workspace_id: Id,
-    ) -> Result<Vec<AutomationRule>, AutomationUseCaseError> {
+    pub fn execute(&self, workspace_id: Id) -> Result<Vec<AutomationRule>, AutomationUseCaseError> {
         Ok(self.repository.list(workspace_id)?)
     }
 }
@@ -114,12 +104,9 @@ where
         rule_id: Id,
         enabled: bool,
     ) -> Result<Option<AutomationRule>, AutomationUseCaseError> {
-        Ok(self.repository.set_enabled(
-            workspace_id,
-            rule_id,
-            enabled,
-            now_unix_ms()?,
-        )?)
+        Ok(self
+            .repository
+            .set_enabled(workspace_id, rule_id, enabled, now_unix_ms()?)?)
     }
 }
 
