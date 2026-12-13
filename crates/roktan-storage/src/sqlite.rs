@@ -490,8 +490,8 @@ mod tests {
         .unwrap();
         AutomationRepository::insert(&store, &rule).unwrap();
 
-        let first_rules = store.list(first.id()).unwrap();
-        let second_rules = store.list(second.id()).unwrap();
+        let first_rules = AutomationRepository::list(&store, first.id()).unwrap();
+        let second_rules = AutomationRepository::list(&store, second.id()).unwrap();
         assert_eq!(first_rules, vec![rule]);
         assert!(second_rules.is_empty());
     }
@@ -550,7 +550,7 @@ mod tests {
         WorkspaceRepository::insert(&store, &second).unwrap();
         WorkspaceRepository::insert(&store, &first).unwrap();
 
-        let listed = store.list().unwrap();
+        let listed = WorkspaceRepository::list(&store).unwrap();
         assert_eq!(listed, vec![first, second]);
     }
 
