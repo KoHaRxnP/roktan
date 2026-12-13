@@ -5,10 +5,9 @@
 //! protocol handling to the adapter instead of reimplementing it.
 
 use roktan_application::{
-    AutomationRepositoryError, AutomationUseCaseError, CreateAutomationRule,
-    CreateWorkspace, CreateWorkspaceError, EventJournal, IngestIntegrationEvents,
-    IngestIntegrationEventsError, ListAutomationRules, SetAutomationEnabled, WorkspaceRepository,
-    WorkspaceRepositoryError,
+    AutomationRepositoryError, AutomationUseCaseError, CreateAutomationRule, CreateWorkspace,
+    CreateWorkspaceError, EventJournal, IngestIntegrationEvents, IngestIntegrationEventsError,
+    ListAutomationRules, SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;
 use roktan_domain::{AutomationAction, AutomationRule};
