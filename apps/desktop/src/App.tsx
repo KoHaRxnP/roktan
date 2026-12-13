@@ -177,7 +177,7 @@ export default function App() {
               <span className="panel-icon">⌘</span>
             </div>
             <div className="automation-notice">
-              Rules are saved locally. Automatic event execution is the next implementation stage.
+              When OBS is connected, matching stream-state events execute the configured scene switch.
             </div>
             <div className="automation-form">
               <label>Rule name<input value={ruleName} onChange={(event) => setRuleName(event.target.value)} placeholder="Go live scene" maxLength={100} /></label>
