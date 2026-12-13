@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use roktan_core::Id;
+use roktan_domain::AutomationAction;
 use roktan_host::RoktanHost;
 use roktan_integration::IntegrationState;
 use roktan_obs::ObsAdapterConfig;
@@ -185,6 +186,37 @@ fn list_recent_events(state: State<'_, DesktopState>) -> Result<Vec<RecentEvent>
 }
 
 #[tauri::command]
+fn list_automation_rules(state: State<'_, DesktopState>) -> Result<Vec<roktan_domain::AutomationRule>, String> {
+    let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
+    host.list_automation_rules().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn create_automation_rule(
+    name: String,
+    event_type: String,
+    action: AutomationAction,
+    state: State<'_, DesktopState>,
+) -> Result<roktan_domain::AutomationRule, String> {
+    let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
+    host.create_automation_rule(name, event_type, action)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_automation_enabled(
+    rule_id: String,
+    enabled: bool,
+    state: State<'_, DesktopState>,
+) -> Result<roktan_domain::AutomationRule, String> {
+    let rule_id = Id::parse(&rule_id).map_err(|error| format!("Invalid automation rule ID: {error}"))?;
+    let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
+    host.set_automation_enabled(rule_id, enabled)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "Automation rule was not found in this workspace".to_owned())
+}
+
+#[tauri::command]
 fn switch_obs_scene(
     scene_name: String,
     state: State<'_, DesktopState>,
@@ -211,6 +243,9 @@ fn main() {
             disconnect_obs,
             list_obs_scenes,
             list_recent_events,
+            list_automation_rules,
+            create_automation_rule,
+            set_automation_enabled,
             switch_obs_scene
         ])
         .run(tauri::generate_context!())
