@@ -12,6 +12,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 roktan-core = { path = "../../../crates/roktan-core" }
 roktan-domain = { path = "../../../crates/roktan-domain" }
+roktan-application = { path = "../../../crates/roktan-application" }
 roktan-host = { path = "../../../crates/roktan-host" }
 roktan-integration = { path = "../../../crates/roktan-integration" }
 roktan-obs = { path = "../../../crates/roktan-obs" }

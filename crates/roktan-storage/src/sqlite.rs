@@ -547,18 +547,13 @@ impl AutomationRunRepository for SqliteStore {
         rows.map(|row| {
             let (id, workspace, rule, event, name, event_type, status, started, finished, error) =
                 row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
-            Ok(AutomationRun {
-                id: Id::parse(&id).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
-                workspace_id: Id::parse(&workspace).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
-                rule_id: Id::parse(&rule).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
-                event_id: Id::parse(&event).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
-                rule_name: name,
-                event_type,
-                status: AutomationRunStatus::parse(&status)?,
-                started_at_unix_ms: started,
-                finished_at_unix_ms: finished,
-                error,
-            })
+            Ok(AutomationRun::from_persisted(
+                Id::parse(&id).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                Id::parse(&workspace).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                Id::parse(&rule).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                Id::parse(&event).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                name, event_type, AutomationRunStatus::parse(&status)?, started, finished, error,
+            ))
         }).collect()
     }
 }
