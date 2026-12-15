@@ -474,19 +474,27 @@ impl AutomationRepository for SqliteStore {
 
 impl AutomationRunRepository for SqliteStore {
     fn claim(&self, run: &AutomationRun) -> Result<bool, AutomationRunRepositoryError> {
-        let connection = self.connection.lock()
+        let connection = self
+            .connection
+            .lock()
             .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
-        let changed = connection.execute(
-            "INSERT OR IGNORE INTO automation_runs
-             (id, workspace_id, rule_id, event_id, rule_name, event_type, status,
-              started_at_unix_ms, finished_at_unix_ms, error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'running', ?7, NULL, NULL)",
-            params![
-                run.id().to_string(), run.workspace_id().to_string(),
-                run.rule_id().to_string(), run.event_id().to_string(),
-                run.rule_name(), run.event_type(), run.started_at_unix_ms()
-            ],
-        ).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let changed = connection
+            .execute(
+                "INSERT OR IGNORE INTO automation_runs
+                 (id, workspace_id, rule_id, event_id, rule_name, event_type, status,
+                  started_at_unix_ms, finished_at_unix_ms, error)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'running', ?7, NULL, NULL)",
+                params![
+                    run.id().to_string(),
+                    run.workspace_id().to_string(),
+                    run.rule_id().to_string(),
+                    run.event_id().to_string(),
+                    run.rule_name(),
+                    run.event_type(),
+                    run.started_at_unix_ms()
+                ],
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         Ok(changed == 1)
     }
 
@@ -500,21 +508,33 @@ impl AutomationRunRepository for SqliteStore {
         error: Option<&str>,
     ) -> Result<(), AutomationRunRepositoryError> {
         if status == AutomationRunStatus::Running || finished_at_unix_ms < 0 {
-            return Err(AutomationRunRepositoryError::new("invalid automation run completion"));
+            return Err(AutomationRunRepositoryError::new(
+                "invalid automation run completion",
+            ));
         }
-        let connection = self.connection.lock()
+        let connection = self
+            .connection
+            .lock()
             .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
-        let changed = connection.execute(
-            "UPDATE automation_runs
-             SET status = ?1, finished_at_unix_ms = ?2, error = ?3
-             WHERE workspace_id = ?4 AND rule_id = ?5 AND event_id = ?6 AND status = 'running'",
-            params![
-                status.as_str(), finished_at_unix_ms, error.map(|value| value.chars().take(1000).collect::<String>()),
-                workspace_id.to_string(), rule_id.to_string(), event_id.to_string()
-            ],
-        ).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let changed = connection
+            .execute(
+                "UPDATE automation_runs
+                 SET status = ?1, finished_at_unix_ms = ?2, error = ?3
+                 WHERE workspace_id = ?4 AND rule_id = ?5 AND event_id = ?6 AND status = 'running'",
+                params![
+                    status.as_str(),
+                    finished_at_unix_ms,
+                    error.map(|value| value.chars().take(1000).collect::<String>()),
+                    workspace_id.to_string(),
+                    rule_id.to_string(),
+                    event_id.to_string()
+                ],
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         if changed != 1 {
-            return Err(AutomationRunRepositoryError::new("automation run claim was not found or already completed"));
+            return Err(AutomationRunRepositoryError::new(
+                "automation run claim was not found or already completed",
+            ));
         }
         Ok(())
     }
@@ -525,36 +545,59 @@ impl AutomationRunRepository for SqliteStore {
         limit: usize,
     ) -> Result<Vec<AutomationRun>, AutomationRunRepositoryError> {
         if !(1..=500).contains(&limit) {
-            return Err(AutomationRunRepositoryError::new("automation run limit must be between 1 and 500"));
+            return Err(AutomationRunRepositoryError::new(
+                "automation run limit must be between 1 and 500",
+            ));
         }
-        let connection = self.connection.lock()
+        let connection = self
+            .connection
+            .lock()
             .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
-        let mut statement = connection.prepare(
-            "SELECT id, workspace_id, rule_id, event_id, rule_name, event_type,
-                    status, started_at_unix_ms, finished_at_unix_ms, error
-             FROM automation_runs WHERE workspace_id = ?1
-             ORDER BY started_at_unix_ms DESC, id DESC LIMIT ?2"
-        ).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
-        let rows = statement.query_map(params![workspace_id.to_string(), limit as i64], |row| {
-            Ok((
-                row.get::<_, String>(0)?, row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?, row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?, row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?, row.get::<_, i64>(7)?,
-                row.get::<_, Option<i64>>(8)?, row.get::<_, Option<String>>(9)?,
-            ))
-        }).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, workspace_id, rule_id, event_id, rule_name, event_type,
+                        status, started_at_unix_ms, finished_at_unix_ms, error
+                 FROM automation_runs WHERE workspace_id = ?1
+                 ORDER BY started_at_unix_ms DESC, id DESC LIMIT ?2",
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let rows = statement
+            .query_map(params![workspace_id.to_string(), limit as i64], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, i64>(7)?,
+                    row.get::<_, Option<i64>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                ))
+            })
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         rows.map(|row| {
             let (id, workspace, rule, event, name, event_type, status, started, finished, error) =
                 row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
             Ok(AutomationRun::from_persisted(
-                Id::parse(&id).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
-                Id::parse(&workspace).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
-                Id::parse(&rule).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
-                Id::parse(&event).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
-                name, event_type, AutomationRunStatus::parse(&status)?, started, finished, error,
+                Id::parse(&id)
+                    .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                Id::parse(&workspace)
+                    .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                Id::parse(&rule)
+                    .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                Id::parse(&event)
+                    .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                name,
+                event_type,
+                AutomationRunStatus::parse(&status)?,
+                started,
+                finished,
+                error,
             ))
-        }).collect()
+        })
+        .collect()
     }
 }
 

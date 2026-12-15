@@ -26,7 +26,9 @@ impl AutomationRunStatus {
             "running" => Ok(Self::Running),
             "succeeded" => Ok(Self::Succeeded),
             "failed" => Ok(Self::Failed),
-            _ => Err(AutomationRunRepositoryError::new("unknown automation run status")),
+            _ => Err(AutomationRunRepositoryError::new(
+                "unknown automation run status",
+            )),
         }
     }
 }
@@ -73,32 +75,67 @@ impl AutomationRun {
     }
 
     pub fn from_persisted(
-        id: Id, workspace_id: Id, rule_id: Id, event_id: Id,
-        rule_name: String, event_type: String, status: AutomationRunStatus,
-        started_at_unix_ms: i64, finished_at_unix_ms: Option<i64>, error: Option<String>,
+        id: Id,
+        workspace_id: Id,
+        rule_id: Id,
+        event_id: Id,
+        rule_name: String,
+        event_type: String,
+        status: AutomationRunStatus,
+        started_at_unix_ms: i64,
+        finished_at_unix_ms: Option<i64>,
+        error: Option<String>,
     ) -> Self {
-        Self { id, workspace_id, rule_id, event_id, rule_name, event_type, status,
-            started_at_unix_ms, finished_at_unix_ms, error }
+        Self {
+            id,
+            workspace_id,
+            rule_id,
+            event_id,
+            rule_name,
+            event_type,
+            status,
+            started_at_unix_ms,
+            finished_at_unix_ms,
+            error,
+        }
     }
 
     #[must_use]
-    pub fn id(&self) -> Id { self.id }
+    pub fn id(&self) -> Id {
+        self.id
+    }
     #[must_use]
-    pub fn workspace_id(&self) -> Id { self.workspace_id }
+    pub fn workspace_id(&self) -> Id {
+        self.workspace_id
+    }
     #[must_use]
-    pub fn rule_id(&self) -> Id { self.rule_id }
+    pub fn rule_id(&self) -> Id {
+        self.rule_id
+    }
     #[must_use]
-    pub fn event_id(&self) -> Id { self.event_id }
+    pub fn event_id(&self) -> Id {
+        self.event_id
+    }
     #[must_use]
-    pub fn rule_name(&self) -> &str { &self.rule_name }
+    pub fn rule_name(&self) -> &str {
+        &self.rule_name
+    }
     #[must_use]
-    pub fn event_type(&self) -> &str { &self.event_type }
+    pub fn event_type(&self) -> &str {
+        &self.event_type
+    }
     #[must_use]
-    pub fn status(&self) -> AutomationRunStatus { self.status }
+    pub fn status(&self) -> AutomationRunStatus {
+        self.status
+    }
     #[must_use]
-    pub fn started_at_unix_ms(&self) -> i64 { self.started_at_unix_ms }
+    pub fn started_at_unix_ms(&self) -> i64 {
+        self.started_at_unix_ms
+    }
     #[must_use]
-    pub fn finished_at_unix_ms(&self) -> Option<i64> { self.finished_at_unix_ms }
+    pub fn finished_at_unix_ms(&self) -> Option<i64> {
+        self.finished_at_unix_ms
+    }
     #[must_use]
     pub fn error(&self) -> Option<&str> { self.error.as_deref() }
 }
@@ -132,6 +169,8 @@ pub struct AutomationRunRepositoryError {
 impl AutomationRunRepositoryError {
     #[must_use]
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into() }
+        Self {
+            message: message.into(),
+        }
     }
 }
