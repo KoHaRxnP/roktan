@@ -611,7 +611,8 @@ pub enum SqliteStoreError {
 mod tests {
     use super::SqliteStore;
     use roktan_application::{
-        AutomationRepository, CreateWorkspace, EventJournal, IngestEvent, WorkspaceRepository,
+        AutomationRepository, AutomationRun, AutomationRunRepository, AutomationRunStatus,
+        CreateWorkspace, EventJournal, IngestEvent, WorkspaceRepository,
     };
     use roktan_core::Id;
     use roktan_domain::{AutomationAction, AutomationRule, Workspace};
@@ -678,6 +679,76 @@ mod tests {
         assert!(!updated.enabled());
         assert_eq!(updated.updated_at_unix_ms(), 40);
         assert!(store.set_enabled(first.id(), rule.id(), true, 39).is_err());
+    }
+
+    #[test]
+    fn claims_automation_runs_once_and_persists_completion() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
+        let rule = AutomationRule::new(
+            Id::new(),
+            workspace.id(),
+            "Switch to live",
+            "stream.started",
+            AutomationAction::SwitchObsScene {
+                scene_name: "Live".into(),
+            },
+            true,
+            30,
+        )
+        .unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            40,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
+        EventJournal::append(&store, &event).unwrap();
+
+        let run = AutomationRun::started(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            50,
+        );
+        assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+
+        let duplicate = AutomationRun::started(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            51,
+        );
+        assert!(!AutomationRunRepository::claim(&store, &duplicate).unwrap());
+
+        AutomationRunRepository::finish(
+            &store,
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            AutomationRunStatus::Succeeded,
+            60,
+            None,
+        )
+        .unwrap();
+
+        let runs = AutomationRunRepository::list(&store, workspace.id(), 10).unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].status(), AutomationRunStatus::Succeeded);
+        assert_eq!(runs[0].finished_at_unix_ms(), Some(60));
+        assert_eq!(runs[0].error(), None);
     }
 
     #[test]
