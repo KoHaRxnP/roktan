@@ -1,10 +1,14 @@
 //! Application use cases and outbound ports.
 
 mod automation;
+mod automation_checkpoint;
 mod automation_runs;
 mod events;
 mod workspace;
 
+pub use automation_checkpoint::{
+    AutomationCheckpointError, AutomationCheckpointRepository,
+};
 pub use automation::{
     AutomationRepository, AutomationRepositoryError, AutomationUseCaseError, CreateAutomationRule,
     ListAutomationRules, SetAutomationEnabled,

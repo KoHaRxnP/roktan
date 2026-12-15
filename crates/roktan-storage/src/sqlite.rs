@@ -1,5 +1,6 @@
 use roktan_application::{
-    AutomationRepository, AutomationRepositoryError, AutomationRun, AutomationRunRepository,
+    AutomationCheckpointError, AutomationCheckpointRepository, AutomationRepository,
+    AutomationRepositoryError, AutomationRun, AutomationRunRepository,
     AutomationRunRepositoryError, AutomationRunStatus, EventJournal, EventJournalEntry,
     WorkspaceRepository, WorkspaceRepositoryError,
 };
@@ -64,6 +65,12 @@ CREATE TABLE IF NOT EXISTS automation_runs (
 
 CREATE INDEX IF NOT EXISTS idx_automation_runs_workspace_started
     ON automation_runs(workspace_id, started_at_unix_ms DESC);
+
+CREATE TABLE IF NOT EXISTS automation_checkpoints (
+    workspace_id TEXT PRIMARY KEY NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    last_sequence INTEGER NOT NULL CHECK(last_sequence >= 0),
+    updated_at_unix_ms INTEGER NOT NULL CHECK(updated_at_unix_ms >= 0)
+);
 ";
 
 /// A SQLite-backed local store. A mutex serializes access to its connection.
@@ -469,6 +476,59 @@ impl AutomationRepository for SqliteStore {
             .map_err(|error| AutomationRepositoryError::new(error.to_string()))?;
         Ok(Some(rule))
     }
+}
+
+impl AutomationCheckpointRepository for SqliteStore {
+    fn load(&self, workspace_id: Id) -> Result<i64, AutomationCheckpointError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| AutomationCheckpointError::new("SQLite connection lock poisoned"))?;
+        connection
+            .query_row(
+                "SELECT last_sequence FROM automation_checkpoints WHERE workspace_id = ?1",
+                [workspace_id.to_string()],
+                |row| row.get(0),
+            )
+            .optional()
+            .map(|sequence| sequence.unwrap_or(0))
+            .map_err(|error| AutomationCheckpointError::new(error.to_string()))
+    }
+
+    fn save(
+        &self,
+        workspace_id: Id,
+        sequence: i64,
+    ) -> Result<(), AutomationCheckpointError> {
+        if sequence < 0 {
+            return Err(AutomationCheckpointError::new(
+                "automation checkpoint must not be negative",
+            ));
+        }
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| AutomationCheckpointError::new("SQLite connection lock poisoned"))?;
+        connection
+            .execute(
+                "INSERT INTO automation_checkpoints (workspace_id, last_sequence, updated_at_unix_ms)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(workspace_id) DO UPDATE SET
+                    last_sequence = MAX(automation_checkpoints.last_sequence, excluded.last_sequence),
+                    updated_at_unix_ms = excluded.updated_at_unix_ms",
+                params![workspace_id.to_string(), sequence, current_unix_ms()],
+            )
+            .map_err(|error| AutomationCheckpointError::new(error.to_string()))?;
+        Ok(())
+    }
+}
+
+fn current_unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .min(i64::MAX as u128) as i64
 }
 
 impl AutomationRunRepository for SqliteStore {

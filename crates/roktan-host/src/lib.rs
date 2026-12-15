@@ -5,8 +5,9 @@
 //! protocol handling to the adapter instead of reimplementing it.
 
 use roktan_application::{
-    AutomationRepository, AutomationRepositoryError, AutomationRun, AutomationRunRepository,
-    AutomationRunRepositoryError, AutomationRunStatus, AutomationUseCaseError,
+    AutomationCheckpointRepository, AutomationRepository, AutomationRepositoryError,
+    AutomationRun, AutomationRunRepository, AutomationRunRepositoryError,
+    AutomationRunStatus, AutomationUseCaseError,
     CreateAutomationRule, CreateWorkspace, CreateWorkspaceError, EventJournal,
     IngestIntegrationEvents, IngestIntegrationEventsError, ListAutomationRules,
     SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
@@ -105,6 +106,7 @@ impl RoktanHost {
         self.stop_requested.store(false, Ordering::Release);
 
         let store = Arc::clone(&self.store);
+        let workspace_id = self.workspace_id;
         let runtime = Arc::clone(&self.runtime);
         let router = self.router.clone();
         let stop_requested = Arc::clone(&self.stop_requested);
@@ -115,20 +117,58 @@ impl RoktanHost {
             .spawn(move || {
                 let ingestion =
                     IngestIntegrationEvents::new(store.as_ref(), runtime.as_ref(), router);
-                while !stop_requested.load(Ordering::Acquire) {
-                    match ingestion.execute(OBS_INTEGRATION_ID, EVENT_BATCH_SIZE) {
-                        Ok(result) => {
+                let mut automation_sequence =
+                    match AutomationCheckpointRepository::load(store.as_ref(), workspace_id) {
+                        Ok(sequence) => sequence,
+                        Err(error) => {
                             if let Ok(mut last_error) = last_error.lock() {
-                                *last_error = None;
+                                *last_error = Some(error.to_string());
                             }
-                            for event in result.events() {
-                                if let Err(error) = execute_automations_for_event(
+                            0
+                        }
+                    };
+
+                while !stop_requested.load(Ordering::Acquire) {
+                    match EventJournal::read_after(
+                        store.as_ref(),
+                        workspace_id,
+                        automation_sequence,
+                        EVENT_BATCH_SIZE,
+                    ) {
+                        Ok(entries) => {
+                            for entry in entries {
+                                match execute_automations_for_event(
                                     store.as_ref(),
                                     runtime.as_ref(),
-                                    event,
+                                    entry.event(),
                                 ) {
-                                    if let Ok(mut last_error) = last_error.lock() {
-                                        *last_error = Some(error);
+                                    Ok((_, action_errors)) => {
+                                        match AutomationCheckpointRepository::save(
+                                            store.as_ref(),
+                                            workspace_id,
+                                            entry.sequence(),
+                                        ) {
+                                            Ok(()) => {
+                                                automation_sequence = entry.sequence();
+                                                if !action_errors.is_empty() {
+                                                    if let Ok(mut last_error) = last_error.lock() {
+                                                        *last_error = Some(action_errors.join("; "));
+                                                    }
+                                                }
+                                            }
+                                            Err(error) => {
+                                                if let Ok(mut last_error) = last_error.lock() {
+                                                    *last_error = Some(error.to_string());
+                                                }
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    Err(error) => {
+                                        if let Ok(mut last_error) = last_error.lock() {
+                                            *last_error = Some(error);
+                                        }
+                                        break;
                                     }
                                 }
                             }
@@ -137,6 +177,12 @@ impl RoktanHost {
                             if let Ok(mut last_error) = last_error.lock() {
                                 *last_error = Some(error.to_string());
                             }
+                        }
+                    }
+
+                    if let Err(error) = ingestion.execute(OBS_INTEGRATION_ID, EVENT_BATCH_SIZE) {
+                        if let Ok(mut last_error) = last_error.lock() {
+                            *last_error = Some(error.to_string());
                         }
                     }
                     thread::sleep(EVENT_POLL_INTERVAL);
@@ -275,10 +321,11 @@ fn execute_automations_for_event(
     store: &SqliteStore,
     runtime: &IntegrationRuntime,
     event: &EventEnvelope,
-) -> Result<usize, String> {
+) -> Result<(usize, Vec<String>), String> {
     let rules = AutomationRepository::list(store, event.workspace_id())
         .map_err(|error| error.to_string())?;
     let mut executed = 0;
+    let mut action_errors = Vec::new();
 
     for rule in rules.iter().filter(|rule| rule.matches(event.event_type())) {
         let started_at = now_unix_ms()?;
@@ -338,12 +385,12 @@ fn execute_automations_for_event(
                 .map_err(|finish_error| {
                     format!("{error}; could not persist failure: {finish_error}")
                 })?;
-                return Err(error);
+                action_errors.push(error);
             }
         }
     }
 
-    Ok(executed)
+    Ok((executed, action_errors))
 }
 
 impl Drop for RoktanHost {
