@@ -842,34 +842,72 @@ mod tests {
         WorkspaceRepository::insert(&store, &second).unwrap();
 
         let first_rule = AutomationRule::new(
-            Id::new(), first.id(), "First rule", "stream.started",
-            AutomationAction::SwitchObsScene { scene_name: "Live".into() },
-            true, 30,
-        ).unwrap();
+            Id::new(),
+            first.id(),
+            "First rule",
+            "stream.started",
+            AutomationAction::SwitchObsScene {
+                scene_name: "Live".into(),
+            },
+            true,
+            30,
+        )
+        .unwrap();
         let second_rule = AutomationRule::new(
-            Id::new(), second.id(), "Second rule", "stream.started",
-            AutomationAction::SwitchObsScene { scene_name: "Live".into() },
-            true, 30,
-        ).unwrap();
+            Id::new(),
+            second.id(),
+            "Second rule",
+            "stream.started",
+            AutomationAction::SwitchObsScene {
+                scene_name: "Live".into(),
+            },
+            true,
+            30,
+        )
+        .unwrap();
         AutomationRepository::insert(&store, &first_rule).unwrap();
         AutomationRepository::insert(&store, &second_rule).unwrap();
 
         let first_event = EventEnvelope::new(
-            Id::new(), first.id(), "stream.started", 1, 40, "obs", json!({}),
-        ).unwrap();
+            Id::new(),
+            first.id(),
+            "stream.started",
+            1,
+            40,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
         let second_event = EventEnvelope::new(
-            Id::new(), second.id(), "stream.started", 1, 40, "obs", json!({}),
-        ).unwrap();
+            Id::new(),
+            second.id(),
+            "stream.started",
+            1,
+            40,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
         EventJournal::append(&store, &first_event).unwrap();
         EventJournal::append(&store, &second_event).unwrap();
 
         let first_run = AutomationRun::started(
-            Id::new(), first.id(), first_rule.id(), first_event.id(),
-            first_rule.name(), first_event.event_type(), 50,
+            Id::new(),
+            first.id(),
+            first_rule.id(),
+            first_event.id(),
+            first_rule.name(),
+            first_event.event_type(),
+            50,
         );
         let second_run = AutomationRun::started(
-            Id::new(), second.id(), second_rule.id(), second_event.id(),
-            second_rule.name(), second_event.event_type(), 50,
+            Id::new(),
+            second.id(),
+            second_rule.id(),
+            second_event.id(),
+            second_rule.name(),
+            second_event.event_type(),
+            50,
         );
         assert!(AutomationRunRepository::claim(&store, &first_run).unwrap());
         assert!(AutomationRunRepository::claim(&store, &second_run).unwrap());
@@ -886,8 +924,13 @@ mod tests {
         assert_eq!(second_runs[0].status(), AutomationRunStatus::Running);
 
         let duplicate = AutomationRun::started(
-            Id::new(), first.id(), first_rule.id(), first_event.id(),
-            first_rule.name(), first_event.event_type(), 60,
+            Id::new(),
+            first.id(),
+            first_rule.id(),
+            first_event.id(),
+            first_rule.name(),
+            first_event.event_type(),
+            60,
         );
         assert!(!AutomationRunRepository::claim(&store, &duplicate).unwrap());
         assert!(AutomationRunRepository::interrupt_running(&store, first.id(), -1).is_err());
