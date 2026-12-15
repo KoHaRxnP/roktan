@@ -1,0 +1,128 @@
+use roktan_core::Id;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Durable lifecycle state for one rule/event pair.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutomationRunStatus {
+    Running,
+    Succeeded,
+    Failed,
+}
+
+impl AutomationRunStatus {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<Self, AutomationRunRepositoryError> {
+        match value {
+            "running" => Ok(Self::Running),
+            "succeeded" => Ok(Self::Succeeded),
+            "failed" => Ok(Self::Failed),
+            _ => Err(AutomationRunRepositoryError::new("unknown automation run status")),
+        }
+    }
+}
+
+/// A durable record of one automation rule handling one triggering event.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRun {
+    id: Id,
+    workspace_id: Id,
+    rule_id: Id,
+    event_id: Id,
+    rule_name: String,
+    event_type: String,
+    status: AutomationRunStatus,
+    started_at_unix_ms: i64,
+    finished_at_unix_ms: Option<i64>,
+    error: Option<String>,
+}
+
+impl AutomationRun {
+    #[must_use]
+    pub fn started(
+        id: Id,
+        workspace_id: Id,
+        rule_id: Id,
+        event_id: Id,
+        rule_name: impl Into<String>,
+        event_type: impl Into<String>,
+        started_at_unix_ms: i64,
+    ) -> Self {
+        Self {
+            id,
+            workspace_id,
+            rule_id,
+            event_id,
+            rule_name: rule_name.into(),
+            event_type: event_type.into(),
+            status: AutomationRunStatus::Running,
+            started_at_unix_ms,
+            finished_at_unix_ms: None,
+            error: None,
+        }
+    }
+
+    #[must_use]
+    pub fn id(&self) -> Id { self.id }
+    #[must_use]
+    pub fn workspace_id(&self) -> Id { self.workspace_id }
+    #[must_use]
+    pub fn rule_id(&self) -> Id { self.rule_id }
+    #[must_use]
+    pub fn event_id(&self) -> Id { self.event_id }
+    #[must_use]
+    pub fn rule_name(&self) -> &str { &self.rule_name }
+    #[must_use]
+    pub fn event_type(&self) -> &str { &self.event_type }
+    #[must_use]
+    pub fn status(&self) -> AutomationRunStatus { self.status }
+    #[must_use]
+    pub fn started_at_unix_ms(&self) -> i64 { self.started_at_unix_ms }
+    #[must_use]
+    pub fn finished_at_unix_ms(&self) -> Option<i64> { self.finished_at_unix_ms }
+    #[must_use]
+    pub fn error(&self) -> Option<&str> { self.error.as_deref() }
+}
+
+/// Persistence boundary for durable execution claims and history.
+pub trait AutomationRunRepository: Send + Sync {
+    /// Atomically claims a rule/event pair. Returns false if it was already claimed.
+    fn claim(&self, run: &AutomationRun) -> Result<bool, AutomationRunRepositoryError>;
+    fn finish(
+        &self,
+        workspace_id: Id,
+        rule_id: Id,
+        event_id: Id,
+        status: AutomationRunStatus,
+        finished_at_unix_ms: i64,
+        error: Option<&str>,
+    ) -> Result<(), AutomationRunRepositoryError>;
+    fn list(
+        &self,
+        workspace_id: Id,
+        limit: usize,
+    ) -> Result<Vec<AutomationRun>, AutomationRunRepositoryError>;
+}
+
+#[derive(Clone, Debug, Eq, Error, PartialEq)]
+#[error("{message}")]
+pub struct AutomationRunRepositoryError {
+    message: String,
+}
+
+impl AutomationRunRepositoryError {
+    #[must_use]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self { message: message.into() }
+    }
+}

@@ -186,6 +186,12 @@ fn list_recent_events(state: State<'_, DesktopState>) -> Result<Vec<RecentEvent>
 }
 
 #[tauri::command]
+fn list_automation_runs(state: State<'_, DesktopState>) -> Result<Vec<roktan_application::AutomationRun>, String> {
+    let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
+    host.list_automation_runs(100).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn list_automation_rules(state: State<'_, DesktopState>) -> Result<Vec<roktan_domain::AutomationRule>, String> {
     let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
     host.list_automation_rules().map_err(|error| error.to_string())
@@ -244,6 +250,7 @@ fn main() {
             list_obs_scenes,
             list_recent_events,
             list_automation_rules,
+            list_automation_runs,
             create_automation_rule,
             set_automation_enabled,
             switch_obs_scene

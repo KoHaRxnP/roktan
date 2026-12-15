@@ -1,9 +1,13 @@
 //! Application use cases and outbound ports.
 
 mod automation;
+mod automation_runs;
 mod events;
 mod workspace;
 
+pub use automation_runs::{
+    AutomationRun, AutomationRunRepository, AutomationRunRepositoryError, AutomationRunStatus,
+};
 pub use automation::{
     AutomationRepository, AutomationRepositoryError, AutomationUseCaseError, CreateAutomationRule,
     ListAutomationRules, SetAutomationEnabled,

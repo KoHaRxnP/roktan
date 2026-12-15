@@ -16,3 +16,6 @@
 .automation-copy small{font-size:9px;color:#858791;margin-top:4px}
 .automation-empty{font-size:9px;color:#777983;margin:17px 0 3px}
 @media(max-width:900px){.automation-form{grid-template-columns:1fr 1fr}.automation-form .button-secondary{grid-column:1/-1}}
+
+.connection-pill.failed{color:#f0a5aa;border-color:#75434a}
+.run-error{color:#e39a9f!important;white-space:normal;overflow-wrap:anywhere}

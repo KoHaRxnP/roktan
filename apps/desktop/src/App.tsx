@@ -11,6 +11,15 @@ type RecentEvent = {
   occurredAtUnixMs: number;
   payload: unknown;
 };
+type AutomationRun = {
+  id: string;
+  ruleName: string;
+  eventType: string;
+  status: "running" | "succeeded" | "failed";
+  startedAtUnixMs: number;
+  finishedAtUnixMs: number | null;
+  error: string | null;
+};
 type AutomationRule = {
   id: string;
   name: string;
@@ -29,6 +38,7 @@ export default function App() {
   const [activeScene, setActiveScene] = useState("");
   const [recentEvents, setRecentEvents] = useState<RecentEvent[]>([]);
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
+  const [automationRuns, setAutomationRuns] = useState<AutomationRun[]>([]);
   const [ruleName, setRuleName] = useState("");
   const [triggerEvent, setTriggerEvent] = useState("obs.stream.state_changed");
   const [targetScene, setTargetScene] = useState("");
@@ -47,6 +57,7 @@ export default function App() {
         setError(reason instanceof Error ? reason.message : String(reason));
       });
     void refreshAutomations();
+    void refreshAutomationRuns();
   }, []);
 
   async function refreshEvents() {
@@ -69,6 +80,16 @@ export default function App() {
     }
   }
 
+  async function refreshAutomationRuns() {
+    if (!isDesktop()) return;
+    try {
+      const runs = await invoke<AutomationRun[]>("list_automation_runs");
+      setAutomationRuns(runs);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
   async function createAutomation() {
     if (!isDesktop() || !ruleName.trim() || !targetScene.trim()) return;
     setError("");
@@ -80,6 +101,7 @@ export default function App() {
       });
       setRuleName("");
       await refreshAutomations();
+      await refreshAutomationRuns();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
@@ -194,6 +216,16 @@ export default function App() {
                 <button className="text-button" onClick={() => toggleAutomation(rule)}>{rule.enabled ? "Disable" : "Enable"}</button>
               </article>)}
             </div> : <p className="automation-empty">No automation rules have been created.</p>}
+          </section>
+
+          <section className="panel automation-panel" id="automation-history">
+            <div className="panel-header"><div><h3>Execution history</h3><p>Durable outcomes of triggered automation rules.</p></div><button className="text-button" onClick={refreshAutomationRuns}>Refresh</button></div>
+            {automationRuns.length > 0 ? <div className="automation-list">
+              {automationRuns.map((run) => <article className="automation-row" key={run.id}>
+                <div className="automation-copy"><strong>{run.ruleName}</strong><small>{run.eventType.replaceAll(".", " ")} · {new Date(run.startedAtUnixMs).toLocaleString()}</small>{run.error && <small className="run-error">{run.error}</small>}</div>
+                <span className={run.status === "succeeded" ? "connection-pill ready" : run.status === "failed" ? "connection-pill failed" : "connection-pill"}>{run.status.toUpperCase()}</span>
+              </article>)}
+            </div> : <p className="automation-empty">No executions recorded yet. History appears when matching events arrive.</p>}
           </section>
 
           <section className="panel integrations-panel" id="obs">

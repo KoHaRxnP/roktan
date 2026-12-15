@@ -107,7 +107,7 @@ The first persisted automation slice is implemented in the Rust domain, applicat
 
 Event evaluation and the first action dispatcher are now active in the host ingestion loop. After an OBS event is journaled and acknowledged, the host loads enabled rules for that event's workspace, matches the normalized event type exactly, and dispatches the typed OBS scene-switch action through the integration runtime's declared `scene.switch` capability. Action failures are surfaced in the OBS status error field; the triggering event remains in the journal. A direct scene-change → scene-switch rule is rejected to prevent the obvious self-triggering loop.
 
-Execution history, crash-safe action claims, payload conditions, approval policies, rate limits, bounded retries, and generalized loop protection are not yet implemented. A failure after the adapter acknowledges an event can therefore leave a durable triggering event without an automatic action retry.
+Execution history is persisted in SQLite with a unique `(workspace_id, rule_id, event_id)` key. A run is claimed before dispatch and transitions from `running` to `succeeded` or `failed`; duplicate deliveries cannot execute the same rule/event pair twice. The desktop UI exposes the latest 100 runs, including failure messages. A crash after claim leaves a visible `running` record; it is deliberately not replayed automatically because the external side effect may already have occurred. Recovery/reconciliation, payload conditions, approval policies, rate limits, bounded retries, and generalized loop protection remain future work.
 
 ## 7. Safety and reliability controls
 

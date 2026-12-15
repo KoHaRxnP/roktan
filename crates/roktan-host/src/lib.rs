@@ -5,7 +5,8 @@
 //! protocol handling to the adapter instead of reimplementing it.
 
 use roktan_application::{
-    AutomationRepository, AutomationRepositoryError, AutomationUseCaseError, CreateAutomationRule,
+    AutomationRepository, AutomationRepositoryError, AutomationRun, AutomationRunRepository,
+    AutomationRunRepositoryError, AutomationRunStatus, AutomationUseCaseError, CreateAutomationRule,
     CreateWorkspace, CreateWorkspaceError, EventJournal, IngestIntegrationEvents,
     IngestIntegrationEventsError, ListAutomationRules, SetAutomationEnabled, WorkspaceRepository,
     WorkspaceRepositoryError,
@@ -27,7 +28,7 @@ use std::{
         Arc, Mutex,
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use thiserror::Error;
 
@@ -229,6 +230,11 @@ impl RoktanHost {
         )?)
     }
 
+    /// Lists recent automation executions for this workspace.
+    pub fn list_automation_runs(&self, limit: usize) -> Result<Vec<AutomationRun>, HostError> {
+        Ok(AutomationRunRepository::list(self.store.as_ref(), self.workspace_id, limit)?)
+    }
+
     /// Returns the most recent background-ingestion error, if any.
     pub fn last_ingestion_error(&self) -> Option<String> {
         self.last_ingestion_error
@@ -249,6 +255,13 @@ impl RoktanHost {
     }
 }
 
+fn now_unix_ms() -> Result<i64, String> {
+    SystemTime::now().duration_since(UNIX_EPOCH)
+        .map_err(|_| "system clock is before the Unix epoch".to_owned())?
+        .as_millis().try_into()
+        .map_err(|_| "system timestamp overflowed".to_owned())
+}
+
 /// Evaluates exact-match rules only after their triggering events have been journaled.
 /// Action failures are surfaced through the host's ingestion error status; the triggering
 /// event remains durable even when an external action fails.
@@ -262,19 +275,41 @@ fn execute_automations_for_event(
     let mut executed = 0;
 
     for rule in rules.iter().filter(|rule| rule.matches(event.event_type())) {
-        match rule.action() {
+        let started_at = now_unix_ms()?;
+        let run = AutomationRun::started(
+            Id::new(), event.workspace_id(), rule.id(), event.id(),
+            rule.name(), event.event_type(), started_at,
+        );
+        if !AutomationRunRepository::claim(store, &run).map_err(|error| error.to_string())? {
+            continue;
+        }
+
+        let action_result = match rule.action() {
             AutomationAction::SwitchObsScene { scene_name } => {
-                let capability =
-                    Capability::new("scene.switch").map_err(|error| error.to_string())?;
+                let capability = Capability::new("scene.switch").map_err(|error| error.to_string())?;
                 let command = IntegrationCommand::new(
-                    Id::new(),
-                    capability,
-                    json!({ "scene_name": scene_name }),
+                    Id::new(), capability, json!({ "scene_name": scene_name }),
                 );
-                runtime
-                    .execute(OBS_INTEGRATION_ID, command)
-                    .map_err(|error| format!("Automation '{}' failed: {error}", rule.name()))?;
+                runtime.execute(OBS_INTEGRATION_ID, command)
+                    .map(|_| ())
+                    .map_err(|error| format!("Automation '{}' failed: {error}", rule.name()))
+            }
+        };
+
+        match action_result {
+            Ok(()) => {
+                AutomationRunRepository::finish(
+                    store, event.workspace_id(), rule.id(), event.id(),
+                    AutomationRunStatus::Succeeded, now_unix_ms()?, None,
+                ).map_err(|error| error.to_string())?;
                 executed += 1;
+            }
+            Err(error) => {
+                AutomationRunRepository::finish(
+                    store, event.workspace_id(), rule.id(), event.id(),
+                    AutomationRunStatus::Failed, now_unix_ms()?, Some(&error),
+                ).map_err(|finish_error| format!("{error}; could not persist failure: {finish_error}"))?;
+                return Err(error);
             }
         }
     }
@@ -298,6 +333,8 @@ pub enum HostError {
     CreateWorkspace(#[from] CreateWorkspaceError),
     #[error(transparent)]
     AutomationRepository(#[from] AutomationRepositoryError),
+    #[error(transparent)]
+    AutomationRunRepository(#[from] AutomationRunRepositoryError),
     #[error(transparent)]
     Automation(#[from] AutomationUseCaseError),
     #[error(transparent)]
