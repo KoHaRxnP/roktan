@@ -666,8 +666,8 @@ mod tests {
     use super::SqliteStore;
     use roktan_application::{
         AutomationCheckpointRepository, AutomationRepository, AutomationRun,
-        AutomationRunRepository, AutomationRunStatus, CreateWorkspace, EventJournal,
-        IngestEvent, WorkspaceRepository,
+        AutomationRunRepository, AutomationRunStatus, CreateWorkspace, EventJournal, IngestEvent,
+        WorkspaceRepository,
     };
     use roktan_core::Id;
     use roktan_domain::{AutomationAction, AutomationRule, Workspace};
@@ -814,13 +814,22 @@ mod tests {
         WorkspaceRepository::insert(&store, &first).unwrap();
         WorkspaceRepository::insert(&store, &second).unwrap();
 
-        assert_eq!(AutomationCheckpointRepository::load(&store, first.id()).unwrap(), 0);
+        assert_eq!(
+            AutomationCheckpointRepository::load(&store, first.id()).unwrap(),
+            0
+        );
         AutomationCheckpointRepository::save(&store, first.id(), 12).unwrap();
         AutomationCheckpointRepository::save(&store, first.id(), 8).unwrap();
         AutomationCheckpointRepository::save(&store, second.id(), 4).unwrap();
 
-        assert_eq!(AutomationCheckpointRepository::load(&store, first.id()).unwrap(), 12);
-        assert_eq!(AutomationCheckpointRepository::load(&store, second.id()).unwrap(), 4);
+        assert_eq!(
+            AutomationCheckpointRepository::load(&store, first.id()).unwrap(),
+            12
+        );
+        assert_eq!(
+            AutomationCheckpointRepository::load(&store, second.id()).unwrap(),
+            4
+        );
         assert!(AutomationCheckpointRepository::save(&store, first.id(), -1).is_err());
     }
 
