@@ -528,7 +528,8 @@ fn current_unix_ms() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
-        .min(i64::MAX as u128) as i64
+        .try_into()
+        .unwrap_or(i64::MAX)
 }
 
 impl AutomationRunRepository for SqliteStore {
@@ -668,8 +669,9 @@ pub enum SqliteStoreError {
 mod tests {
     use super::SqliteStore;
     use roktan_application::{
-        AutomationRepository, AutomationRun, AutomationRunRepository, AutomationRunStatus,
-        CreateWorkspace, EventJournal, IngestEvent, WorkspaceRepository,
+        AutomationCheckpointRepository, AutomationRepository, AutomationRun,
+        AutomationRunRepository, AutomationRunStatus, CreateWorkspace, EventJournal,
+        IngestEvent, WorkspaceRepository,
     };
     use roktan_core::Id;
     use roktan_domain::{AutomationAction, AutomationRule, Workspace};
@@ -806,6 +808,24 @@ mod tests {
         assert_eq!(runs[0].status(), AutomationRunStatus::Succeeded);
         assert_eq!(runs[0].finished_at_unix_ms(), Some(60));
         assert_eq!(runs[0].error(), None);
+    }
+
+    #[test]
+    fn persists_monotonic_automation_checkpoints_per_workspace() {
+        let store = SqliteStore::in_memory().unwrap();
+        let first = Workspace::new(Id::new(), "First", 10).unwrap();
+        let second = Workspace::new(Id::new(), "Second", 20).unwrap();
+        WorkspaceRepository::insert(&store, &first).unwrap();
+        WorkspaceRepository::insert(&store, &second).unwrap();
+
+        assert_eq!(AutomationCheckpointRepository::load(&store, first.id()).unwrap(), 0);
+        AutomationCheckpointRepository::save(&store, first.id(), 12).unwrap();
+        AutomationCheckpointRepository::save(&store, first.id(), 8).unwrap();
+        AutomationCheckpointRepository::save(&store, second.id(), 4).unwrap();
+
+        assert_eq!(AutomationCheckpointRepository::load(&store, first.id()).unwrap(), 12);
+        assert_eq!(AutomationCheckpointRepository::load(&store, second.id()).unwrap(), 4);
+        assert!(AutomationCheckpointRepository::save(&store, first.id(), -1).is_err());
     }
 
     #[test]
