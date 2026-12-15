@@ -471,7 +471,6 @@ impl AutomationRepository for SqliteStore {
     }
 }
 
-
 impl AutomationRunRepository for SqliteStore {
     fn claim(&self, run: &AutomationRun) -> Result<bool, AutomationRunRepositoryError> {
         let connection = self
