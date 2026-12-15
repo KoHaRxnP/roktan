@@ -74,30 +74,17 @@ impl AutomationRun {
         }
     }
 
-    pub fn from_persisted(
-        id: Id,
-        workspace_id: Id,
-        rule_id: Id,
-        event_id: Id,
-        rule_name: String,
-        event_type: String,
+    #[must_use]
+    pub fn with_persisted_state(
+        mut self,
         status: AutomationRunStatus,
-        started_at_unix_ms: i64,
         finished_at_unix_ms: Option<i64>,
         error: Option<String>,
     ) -> Self {
-        Self {
-            id,
-            workspace_id,
-            rule_id,
-            event_id,
-            rule_name,
-            event_type,
-            status,
-            started_at_unix_ms,
-            finished_at_unix_ms,
-            error,
-        }
+        self.status = status;
+        self.finished_at_unix_ms = finished_at_unix_ms;
+        self.error = error;
+        self
     }
 
     #[must_use]

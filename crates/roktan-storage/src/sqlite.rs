@@ -579,7 +579,7 @@ impl AutomationRunRepository for SqliteStore {
         rows.map(|row| {
             let (id, workspace, rule, event, name, event_type, status, started, finished, error) =
                 row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
-            Ok(AutomationRun::from_persisted(
+            let run = AutomationRun::started(
                 Id::parse(&id)
                     .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
                 Id::parse(&workspace)
@@ -590,8 +590,10 @@ impl AutomationRunRepository for SqliteStore {
                     .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
                 name,
                 event_type,
-                AutomationRunStatus::parse(&status)?,
                 started,
+            );
+            Ok(run.with_persisted_state(
+                AutomationRunStatus::parse(&status)?,
                 finished,
                 error,
             ))
