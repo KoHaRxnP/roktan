@@ -102,6 +102,21 @@ impl RoktanHost {
         }
 
         self.runtime.start(OBS_INTEGRATION_ID, self.workspace_id)?;
+        let interrupted_at = match now_unix_ms() {
+            Ok(timestamp) => timestamp,
+            Err(error) => {
+                let _ = self.runtime.stop(OBS_INTEGRATION_ID);
+                return Err(HostError::WorkerStart(error));
+            }
+        };
+        if let Err(error) = AutomationRunRepository::interrupt_running(
+            self.store.as_ref(),
+            self.workspace_id,
+            interrupted_at,
+        ) {
+            let _ = self.runtime.stop(OBS_INTEGRATION_ID);
+            return Err(HostError::AutomationRunRepository(error));
+        }
         self.stop_requested.store(false, Ordering::Release);
 
         let store = Arc::clone(&self.store);

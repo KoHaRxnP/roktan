@@ -554,6 +554,33 @@ impl AutomationRunRepository for SqliteStore {
         Ok(changed == 1)
     }
 
+    fn interrupt_running(
+        &self,
+        workspace_id: Id,
+        interrupted_at_unix_ms: i64,
+    ) -> Result<usize, AutomationRunRepositoryError> {
+        if interrupted_at_unix_ms < 0 {
+            return Err(AutomationRunRepositoryError::new(
+                "interruption timestamp must not be negative",
+            ));
+        }
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
+        let changed = connection
+            .execute(
+                "UPDATE automation_runs
+                 SET status = 'interrupted',
+                     finished_at_unix_ms = MAX(started_at_unix_ms, ?1),
+                     error = 'Application stopped before the outcome was recorded; the external action may or may not have completed.'
+                 WHERE workspace_id = ?2 AND status = 'running'",
+                params![interrupted_at_unix_ms, workspace_id.to_string()],
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        Ok(changed)
+    }
+
     fn finish(
         &self,
         workspace_id: Id,
@@ -804,6 +831,66 @@ mod tests {
         assert_eq!(runs[0].status(), AutomationRunStatus::Succeeded);
         assert_eq!(runs[0].finished_at_unix_ms(), Some(60));
         assert_eq!(runs[0].error(), None);
+    }
+
+    #[test]
+    fn interrupts_running_automation_runs_per_workspace_without_retrying_them() {
+        let store = SqliteStore::in_memory().unwrap();
+        let first = Workspace::new(Id::new(), "First", 10).unwrap();
+        let second = Workspace::new(Id::new(), "Second", 20).unwrap();
+        WorkspaceRepository::insert(&store, &first).unwrap();
+        WorkspaceRepository::insert(&store, &second).unwrap();
+
+        let first_rule = AutomationRule::new(
+            Id::new(), first.id(), "First rule", "stream.started",
+            AutomationAction::SwitchObsScene { scene_name: "Live".into() },
+            true, 30,
+        ).unwrap();
+        let second_rule = AutomationRule::new(
+            Id::new(), second.id(), "Second rule", "stream.started",
+            AutomationAction::SwitchObsScene { scene_name: "Live".into() },
+            true, 30,
+        ).unwrap();
+        AutomationRepository::insert(&store, &first_rule).unwrap();
+        AutomationRepository::insert(&store, &second_rule).unwrap();
+
+        let first_event = EventEnvelope::new(
+            Id::new(), first.id(), "stream.started", 1, 40, "obs", json!({}),
+        ).unwrap();
+        let second_event = EventEnvelope::new(
+            Id::new(), second.id(), "stream.started", 1, 40, "obs", json!({}),
+        ).unwrap();
+        EventJournal::append(&store, &first_event).unwrap();
+        EventJournal::append(&store, &second_event).unwrap();
+
+        let first_run = AutomationRun::started(
+            Id::new(), first.id(), first_rule.id(), first_event.id(),
+            first_rule.name(), first_event.event_type(), 50,
+        );
+        let second_run = AutomationRun::started(
+            Id::new(), second.id(), second_rule.id(), second_event.id(),
+            second_rule.name(), second_event.event_type(), 50,
+        );
+        assert!(AutomationRunRepository::claim(&store, &first_run).unwrap());
+        assert!(AutomationRunRepository::claim(&store, &second_run).unwrap());
+
+        assert_eq!(
+            AutomationRunRepository::interrupt_running(&store, first.id(), 45).unwrap(),
+            1
+        );
+        let first_runs = AutomationRunRepository::list(&store, first.id(), 10).unwrap();
+        let second_runs = AutomationRunRepository::list(&store, second.id(), 10).unwrap();
+        assert_eq!(first_runs[0].status(), AutomationRunStatus::Interrupted);
+        assert_eq!(first_runs[0].finished_at_unix_ms(), Some(50));
+        assert!(first_runs[0].error().unwrap().contains("may or may not"));
+        assert_eq!(second_runs[0].status(), AutomationRunStatus::Running);
+
+        let duplicate = AutomationRun::started(
+            Id::new(), first.id(), first_rule.id(), first_event.id(),
+            first_rule.name(), first_event.event_type(), 60,
+        );
+        assert!(!AutomationRunRepository::claim(&store, &duplicate).unwrap());
+        assert!(AutomationRunRepository::interrupt_running(&store, first.id(), -1).is_err());
     }
 
     #[test]

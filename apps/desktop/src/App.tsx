@@ -15,7 +15,7 @@ type AutomationRun = {
   id: string;
   ruleName: string;
   eventType: string;
-  status: "running" | "succeeded" | "failed";
+  status: "running" | "succeeded" | "failed" | "interrupted";
   startedAtUnixMs: number;
   finishedAtUnixMs: number | null;
   error: string | null;
@@ -223,7 +223,7 @@ export default function App() {
             {automationRuns.length > 0 ? <div className="automation-list">
               {automationRuns.map((run) => <article className="automation-row" key={run.id}>
                 <div className="automation-copy"><strong>{run.ruleName}</strong><small>{run.eventType.replaceAll(".", " ")} · {new Date(run.startedAtUnixMs).toLocaleString()}</small>{run.error && <small className="run-error">{run.error}</small>}</div>
-                <span className={run.status === "succeeded" ? "connection-pill ready" : run.status === "failed" ? "connection-pill failed" : "connection-pill"}>{run.status.toUpperCase()}</span>
+                <span className={run.status === "succeeded" ? "connection-pill ready" : run.status === "failed" || run.status === "interrupted" ? "connection-pill failed" : "connection-pill"}>{run.status.toUpperCase()}</span>
               </article>)}
             </div> : <p className="automation-empty">No executions recorded yet. History appears when matching events arrive.</p>}
           </section>

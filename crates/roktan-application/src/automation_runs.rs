@@ -9,6 +9,7 @@ pub enum AutomationRunStatus {
     Running,
     Succeeded,
     Failed,
+    Interrupted,
 }
 
 impl AutomationRunStatus {
@@ -18,6 +19,7 @@ impl AutomationRunStatus {
             Self::Running => "running",
             Self::Succeeded => "succeeded",
             Self::Failed => "failed",
+            Self::Interrupted => "interrupted",
         }
     }
 
@@ -26,6 +28,7 @@ impl AutomationRunStatus {
             "running" => Ok(Self::Running),
             "succeeded" => Ok(Self::Succeeded),
             "failed" => Ok(Self::Failed),
+            "interrupted" => Ok(Self::Interrupted),
             _ => Err(AutomationRunRepositoryError::new(
                 "unknown automation run status",
             )),
@@ -133,6 +136,13 @@ impl AutomationRun {
 pub trait AutomationRunRepository: Send + Sync {
     /// Atomically claims a rule/event pair. Returns false if it was already claimed.
     fn claim(&self, run: &AutomationRun) -> Result<bool, AutomationRunRepositoryError>;
+    /// Marks every still-running run in a workspace as interrupted during startup.
+    /// The external side effect may or may not have happened; callers must not retry blindly.
+    fn interrupt_running(
+        &self,
+        workspace_id: Id,
+        interrupted_at_unix_ms: i64,
+    ) -> Result<usize, AutomationRunRepositoryError>;
     fn finish(
         &self,
         workspace_id: Id,
