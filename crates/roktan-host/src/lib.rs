@@ -152,7 +152,8 @@ impl RoktanHost {
                                                 automation_sequence = entry.sequence();
                                                 if !action_errors.is_empty() {
                                                     if let Ok(mut last_error) = last_error.lock() {
-                                                        *last_error = Some(action_errors.join("; "));
+                                                        *last_error =
+                                                            Some(action_errors.join("; "));
                                                     }
                                                 }
                                             }

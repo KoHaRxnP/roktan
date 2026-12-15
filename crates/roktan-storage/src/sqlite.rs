@@ -495,11 +495,7 @@ impl AutomationCheckpointRepository for SqliteStore {
             .map_err(|error| AutomationCheckpointError::new(error.to_string()))
     }
 
-    fn save(
-        &self,
-        workspace_id: Id,
-        sequence: i64,
-    ) -> Result<(), AutomationCheckpointError> {
+    fn save(&self, workspace_id: Id, sequence: i64) -> Result<(), AutomationCheckpointError> {
         if sequence < 0 {
             return Err(AutomationCheckpointError::new(
                 "automation checkpoint must not be negative",
