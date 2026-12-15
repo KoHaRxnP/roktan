@@ -592,11 +592,7 @@ impl AutomationRunRepository for SqliteStore {
                 event_type,
                 started,
             );
-            Ok(run.with_persisted_state(
-                AutomationRunStatus::parse(&status)?,
-                finished,
-                error,
-            ))
+            Ok(run.with_persisted_state(AutomationRunStatus::parse(&status)?, finished, error))
         })
         .collect()
     }
