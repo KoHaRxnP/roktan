@@ -54,13 +54,13 @@ CREATE TABLE IF NOT EXISTS automation_runs (
     event_id TEXT NOT NULL REFERENCES event_journal(id) ON DELETE CASCADE,
     rule_name TEXT NOT NULL,
     event_type TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed')),
+    status TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed', 'interrupted')),
     started_at_unix_ms INTEGER NOT NULL CHECK(started_at_unix_ms >= 0),
     finished_at_unix_ms INTEGER,
     error TEXT,
     UNIQUE(workspace_id, rule_id, event_id),
     CHECK((status = 'running' AND finished_at_unix_ms IS NULL)
-       OR (status IN ('succeeded', 'failed') AND finished_at_unix_ms IS NOT NULL))
+       OR (status IN ('succeeded', 'failed', 'interrupted') AND finished_at_unix_ms IS NOT NULL))
 );
 
 CREATE INDEX IF NOT EXISTS idx_automation_runs_workspace_started
