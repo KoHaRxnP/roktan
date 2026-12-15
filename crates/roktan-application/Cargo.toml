@@ -9,6 +9,7 @@ rust-version.workspace = true
 roktan-core = { path = "../roktan-core" }
 roktan-domain = { path = "../roktan-domain" }
 roktan-events = { path = "../roktan-events" }
+serde.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
