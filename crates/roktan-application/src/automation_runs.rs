@@ -91,30 +91,6 @@ impl AutomationRun {
     }
 
     #[must_use]
-    pub fn started_with_action(
-        id: Id,
-        workspace_id: Id,
-        rule_id: Id,
-        event_id: Id,
-        rule_name: impl Into<String>,
-        event_type: impl Into<String>,
-        action: AutomationAction,
-        started_at_unix_ms: i64,
-    ) -> Self {
-        let mut run = Self::started(
-            id,
-            workspace_id,
-            rule_id,
-            event_id,
-            rule_name,
-            event_type,
-            started_at_unix_ms,
-        );
-        run.action_snapshot = Some(action);
-        run
-    }
-
-    #[must_use]
     pub fn with_action_snapshot(mut self, action: Option<AutomationAction>) -> Self {
         self.action_snapshot = action;
         self
@@ -213,26 +189,32 @@ pub struct AutomationRunAttempt {
 
 impl AutomationRunAttempt {
     #[must_use]
-    pub fn new(
-        id: Id,
-        run_id: Id,
-        workspace_id: Id,
-        attempt_number: u32,
-        status: AutomationRunStatus,
-        started_at_unix_ms: i64,
-        finished_at_unix_ms: Option<i64>,
-        error: Option<String>,
-    ) -> Self {
+    pub fn new(id: Id, run_id: Id, workspace_id: Id, attempt_number: u32) -> Self {
         Self {
             id,
             run_id,
             workspace_id,
             attempt_number,
-            status,
-            started_at_unix_ms,
-            finished_at_unix_ms,
-            error,
+            status: AutomationRunStatus::Running,
+            started_at_unix_ms: 0,
+            finished_at_unix_ms: None,
+            error: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_persisted_state(
+        mut self,
+        status: AutomationRunStatus,
+        started_at_unix_ms: i64,
+        finished_at_unix_ms: Option<i64>,
+        error: Option<String>,
+    ) -> Self {
+        self.status = status;
+        self.started_at_unix_ms = started_at_unix_ms;
+        self.finished_at_unix_ms = finished_at_unix_ms;
+        self.error = error;
+        self
     }
     #[must_use]
     pub fn id(&self) -> Id {

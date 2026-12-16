@@ -417,16 +417,16 @@ fn execute_automations_for_event(
 
     for rule in rules.iter().filter(|rule| rule.matches(event.event_type())) {
         let started_at = now_unix_ms()?;
-        let run = AutomationRun::started_with_action(
+        let run = AutomationRun::started(
             Id::new(),
             event.workspace_id(),
             rule.id(),
             event.id(),
             rule.name(),
             event.event_type(),
-            rule.action().clone(),
             started_at,
-        );
+        )
+        .with_action_snapshot(Some(rule.action().clone()));
         if !AutomationRunRepository::claim(store, &run).map_err(|error| error.to_string())? {
             continue;
         }

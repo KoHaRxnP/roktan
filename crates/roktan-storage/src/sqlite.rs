@@ -843,6 +843,8 @@ impl AutomationRunRepository for SqliteStore {
                 Id::parse(&workspace)
                     .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
                 attempt_number,
+            )
+            .with_persisted_state(
                 AutomationRunStatus::parse(&status)?,
                 started,
                 finished,
@@ -1059,16 +1061,16 @@ mod tests {
         .unwrap();
         EventJournal::append(&store, &event).unwrap();
 
-        let run = AutomationRun::started_with_action(
+        let run = AutomationRun::started(
             Id::new(),
             workspace.id(),
             rule.id(),
             event.id(),
             rule.name(),
             event.event_type(),
-            rule.action().clone(),
             50,
-        );
+        )
+        .with_action_snapshot(Some(rule.action().clone()));
         assert!(AutomationRunRepository::claim(&store, &run).unwrap());
 
         let duplicate = AutomationRun::started(
