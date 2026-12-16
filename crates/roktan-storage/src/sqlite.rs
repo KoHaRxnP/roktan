@@ -592,7 +592,9 @@ fn current_unix_ms() -> i64 {
 impl AutomationRunRepository for SqliteStore {
     fn claim(&self, run: &AutomationRun) -> Result<bool, AutomationRunRepositoryError> {
         if run.started_at_unix_ms() < 0 {
-            return Err(AutomationRunRepositoryError::new("run timestamp must not be negative"));
+            return Err(AutomationRunRepositoryError::new(
+                "run timestamp must not be negative",
+            ));
         }
         let action_json = run
             .action_snapshot()
@@ -750,8 +752,19 @@ impl AutomationRunRepository for SqliteStore {
             })
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         rows.map(|row| {
-            let (id, workspace, rule, event, name, event_type, status, started, finished, error, action_json) =
-                row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            let (
+                id,
+                workspace,
+                rule,
+                event,
+                name,
+                event_type,
+                status,
+                started,
+                finished,
+                error,
+                action_json,
+            ) = row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
             let run = AutomationRun::started(
                 Id::parse(&id)
                     .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
@@ -769,9 +782,11 @@ impl AutomationRunRepository for SqliteStore {
                 .map(|json| serde_json::from_str(&json))
                 .transpose()
                 .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
-            Ok(run
-                .with_action_snapshot(action)
-                .with_persisted_state(AutomationRunStatus::parse(&status)?, finished, error))
+            Ok(run.with_action_snapshot(action).with_persisted_state(
+                AutomationRunStatus::parse(&status)?,
+                finished,
+                error,
+            ))
         })
         .collect()
     }
@@ -1059,7 +1074,8 @@ mod tests {
         assert_eq!(runs[0].status(), AutomationRunStatus::Succeeded);
         assert_eq!(runs[0].finished_at_unix_ms(), Some(60));
         assert_eq!(runs[0].error(), None);
-        let attempts = AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
+        let attempts =
+            AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
         assert_eq!(attempts.len(), 1);
         assert_eq!(attempts[0].attempt_number(), 1);
         assert_eq!(attempts[0].status(), AutomationRunStatus::Succeeded);

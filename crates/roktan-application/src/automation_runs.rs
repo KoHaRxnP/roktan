@@ -262,7 +262,10 @@ impl AutomationRunAttempt {
     pub fn finished_at_unix_ms(&self) -> Option<i64> {
         self.finished_at_unix_ms
     }
-    #[must_use] pub fn error(&self) -> Option<&str> { self.error.as_deref() }
+    #[must_use]
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
 }
 
 /// Persistence boundary for durable execution claims and history.
