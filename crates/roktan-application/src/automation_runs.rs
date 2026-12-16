@@ -1,4 +1,5 @@
 use roktan_core::Id;
+use roktan_domain::RetrySafety;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -34,6 +35,16 @@ impl AutomationRunStatus {
             )),
         }
     }
+}
+
+/// Guidance for recovering a run without silently repeating an unsafe side effect.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutomationRecoveryRecommendation {
+    NotInterrupted,
+    RetryMayBeSafe,
+    DoNotRetryAutomatically,
+    RequiresManualReview,
 }
 
 /// A durable record of one automation rule handling one triggering event.
@@ -119,6 +130,20 @@ impl AutomationRun {
         self.status
     }
     #[must_use]
+    /// Evaluates recovery guidance using the action's declared retry contract.
+    /// This does not execute a retry or override the durable run claim.
+    #[must_use]
+    pub fn recovery_recommendation(&self, retry_safety: RetrySafety) -> AutomationRecoveryRecommendation {
+        if self.status != AutomationRunStatus::Interrupted {
+            return AutomationRecoveryRecommendation::NotInterrupted;
+        }
+        match retry_safety {
+            RetrySafety::Idempotent => AutomationRecoveryRecommendation::RetryMayBeSafe,
+            RetrySafety::AtMostOnce => AutomationRecoveryRecommendation::DoNotRetryAutomatically,
+            RetrySafety::ManualOnly => AutomationRecoveryRecommendation::RequiresManualReview,
+        }
+    }
+
     pub fn started_at_unix_ms(&self) -> i64 {
         self.started_at_unix_ms
     }
@@ -171,5 +196,30 @@ impl AutomationRunRepositoryError {
         Self {
             message: message.into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    fn interrupted_run() -> AutomationRun {
+        AutomationRun::started(Id::new(), Id::new(), Id::new(), Id::new(), "Rule", "stream.started", 10)
+            .with_persisted_state(AutomationRunStatus::Interrupted, Some(20), Some("outcome unknown".into()))
+    }
+
+    #[test]
+    fn recommends_recovery_from_interrupted_status_and_action_contract() {
+        let run = interrupted_run();
+        assert_eq!(run.recovery_recommendation(RetrySafety::Idempotent), AutomationRecoveryRecommendation::RetryMayBeSafe);
+        assert_eq!(run.recovery_recommendation(RetrySafety::AtMostOnce), AutomationRecoveryRecommendation::DoNotRetryAutomatically);
+        assert_eq!(run.recovery_recommendation(RetrySafety::ManualOnly), AutomationRecoveryRecommendation::RequiresManualReview);
+    }
+
+    #[test]
+    fn completed_runs_are_not_recommended_for_recovery() {
+        let run = AutomationRun::started(Id::new(), Id::new(), Id::new(), Id::new(), "Rule", "stream.started", 10)
+            .with_persisted_state(AutomationRunStatus::Succeeded, Some(20), None);
+        assert_eq!(run.recovery_recommendation(RetrySafety::Idempotent), AutomationRecoveryRecommendation::NotInterrupted);
     }
 }
