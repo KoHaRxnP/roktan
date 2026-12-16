@@ -388,7 +388,8 @@ impl RoktanHost {
     fn execute_obs(&self, capability: &str, input: Value) -> Result<Value, HostError> {
         let capability = Capability::new(capability)?;
         let command = IntegrationCommand::new(Id::new(), capability, input);
-        let response = self.runtime.execute(OBS_INTEGRATION_ID, command)?;
+        let response = self.runtime
+                    .execute(OBS_INTEGRATION_ID, command)?;
         Ok(response.output().clone())
     }
 }
