@@ -858,8 +858,7 @@ impl AutomationRunRepository for SqliteStore {
                 .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
             Ok(run
                 .with_action_snapshot(action)
-                .with_persisted_state(AutomationRunStatus::parse(&status)?, finished, error)
-                .with_failure_metadata(failure_code, retryable.map(|value| value != 0)))
+                .with_persisted_state(AutomationRunStatus::parse(&status)?, finished, error))
         })
         .collect()
     }
@@ -931,7 +930,8 @@ impl AutomationRunRepository for SqliteStore {
                 started,
                 finished,
                 error,
-            ))
+            )
+            .with_failure_metadata(failure_code, retryable.map(|value| value != 0)))
         })
         .collect()
     }
