@@ -856,9 +856,11 @@ impl AutomationRunRepository for SqliteStore {
                 .map(|json| serde_json::from_str(&json))
                 .transpose()
                 .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
-            Ok(run
-                .with_action_snapshot(action)
-                .with_persisted_state(AutomationRunStatus::parse(&status)?, finished, error))
+            Ok(run.with_action_snapshot(action).with_persisted_state(
+                AutomationRunStatus::parse(&status)?,
+                finished,
+                error,
+            ))
         })
         .collect()
     }
