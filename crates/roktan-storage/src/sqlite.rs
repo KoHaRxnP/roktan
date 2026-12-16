@@ -637,20 +637,6 @@ impl AutomationRunRepository for SqliteStore {
                     )
                     .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
             }
-            transaction
-                .execute(
-                    "INSERT INTO automation_run_attempts
-                     (id, run_id, workspace_id, attempt_number, status,
-                      started_at_unix_ms, finished_at_unix_ms, error)
-                     VALUES (?1, ?2, ?3, 1, 'running', ?4, NULL, NULL)",
-                    params![
-                        Id::new().to_string(),
-                        run.id().to_string(),
-                        run.workspace_id().to_string(),
-                        run.started_at_unix_ms()
-                    ],
-                )
-                .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         }
         transaction
             .commit()
@@ -678,16 +664,6 @@ impl AutomationRunRepository for SqliteStore {
         let changed = transaction
             .execute(
                 "UPDATE automation_runs
-                 SET status = 'interrupted',
-                     finished_at_unix_ms = MAX(started_at_unix_ms, ?1),
-                     error = 'Application stopped before the outcome was recorded; the external action may or may not have completed.'
-                 WHERE workspace_id = ?2 AND status = 'running'",
-                params![interrupted_at_unix_ms, workspace_id.to_string()],
-            )
-            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
-        transaction
-            .execute(
-                "UPDATE automation_run_attempts
                  SET status = 'interrupted',
                      finished_at_unix_ms = MAX(started_at_unix_ms, ?1),
                      error = 'Application stopped before the outcome was recorded; the external action may or may not have completed.'
@@ -741,29 +717,6 @@ impl AutomationRunRepository for SqliteStore {
         if changed != 1 {
             return Err(AutomationRunRepositoryError::new(
                 "automation run claim was not found or already completed",
-            ));
-        }
-        let attempt_changed = transaction
-            .execute(
-                "UPDATE automation_run_attempts
-                 SET status = ?1, finished_at_unix_ms = ?2, error = ?3
-                 WHERE run_id = (
-                     SELECT id FROM automation_runs
-                     WHERE workspace_id = ?4 AND rule_id = ?5 AND event_id = ?6
-                 ) AND status = 'running'",
-                params![
-                    status.as_str(),
-                    finished_at_unix_ms,
-                    bounded_error,
-                    workspace_id.to_string(),
-                    rule_id.to_string(),
-                    event_id.to_string()
-                ],
-            )
-            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
-        if attempt_changed != 1 {
-            return Err(AutomationRunRepositoryError::new(
-                "running automation attempt was not found",
             ));
         }
         transaction
