@@ -10,7 +10,30 @@ pub enum AutomationAction {
     SwitchObsScene { scene_name: String },
 }
 
+/// Describes whether an action can be safely repeated after an uncertain outcome.
+/// This is a semantic contract; it does not itself schedule retries.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetrySafety {
+    /// Repeating the action converges on the same desired state.
+    Idempotent,
+    /// The action must not be repeated automatically because it may duplicate an effect.
+    AtMostOnce,
+    /// The outcome requires an explicit operator decision before another attempt.
+    ManualOnly,
+}
+
 impl AutomationAction {
+    /// Returns the retry contract for this action type.
+    #[must_use]
+    pub const fn retry_safety(&self) -> RetrySafety {
+        match self {
+            // Setting the program scene to a named target is a state-setting operation.
+            // Repeating it converges on the same scene, unlike sending a notification.
+            Self::SwitchObsScene { .. } => RetrySafety::Idempotent,
+        }
+    }
+
     fn validate(&self) -> Result<(), AutomationRuleError> {
         match self {
             Self::SwitchObsScene { scene_name } => {
@@ -163,6 +186,12 @@ pub enum AutomationRuleError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classifies_scene_switch_as_idempotent() {
+        let action = AutomationAction::SwitchObsScene { scene_name: "Live".into() };
+        assert_eq!(action.retry_safety(), RetrySafety::Idempotent);
+    }
 
     #[test]
     fn normalizes_trigger_and_matches_only_enabled_exact_event_type() {
