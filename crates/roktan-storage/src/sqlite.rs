@@ -66,6 +66,23 @@ CREATE TABLE IF NOT EXISTS automation_runs (
 CREATE INDEX IF NOT EXISTS idx_automation_runs_workspace_started
     ON automation_runs(workspace_id, started_at_unix_ms DESC);
 
+CREATE TABLE IF NOT EXISTS automation_run_attempts (
+    id TEXT PRIMARY KEY NOT NULL,
+    run_id TEXT NOT NULL REFERENCES automation_runs(id) ON DELETE CASCADE,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    attempt_number INTEGER NOT NULL CHECK(attempt_number >= 1),
+    status TEXT NOT NULL CHECK(status IN ('running', 'succeeded', 'failed', 'interrupted')),
+    started_at_unix_ms INTEGER NOT NULL CHECK(started_at_unix_ms >= 0),
+    finished_at_unix_ms INTEGER,
+    error TEXT,
+    UNIQUE(run_id, attempt_number),
+    CHECK((status = 'running' AND finished_at_unix_ms IS NULL)
+       OR (status IN ('succeeded', 'failed', 'interrupted') AND finished_at_unix_ms IS NOT NULL))
+);
+
+CREATE INDEX IF NOT EXISTS idx_automation_attempts_workspace_started
+    ON automation_run_attempts(workspace_id, started_at_unix_ms DESC);
+
 CREATE TABLE IF NOT EXISTS automation_checkpoints (
     workspace_id TEXT PRIMARY KEY NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     last_sequence INTEGER NOT NULL CHECK(last_sequence >= 0),
@@ -93,6 +110,22 @@ impl SqliteStore {
     fn from_connection(connection: Connection) -> Result<Self, SqliteStoreError> {
         connection.execute_batch("PRAGMA foreign_keys = ON;")?;
         connection.execute_batch(INITIAL_SCHEMA)?;
+        connection.execute_batch(
+            "BEGIN IMMEDIATE;
+             CREATE TABLE IF NOT EXISTS schema_migrations (
+                 version INTEGER PRIMARY KEY NOT NULL,
+                 applied_at_unix_ms INTEGER NOT NULL CHECK(applied_at_unix_ms >= 0)
+             );
+             INSERT OR IGNORE INTO automation_run_attempts
+                 (id, run_id, workspace_id, attempt_number, status,
+                  started_at_unix_ms, finished_at_unix_ms, error)
+             SELECT id || ':attempt:1', id, workspace_id, 1, status,
+                    started_at_unix_ms, finished_at_unix_ms, error
+             FROM automation_runs;
+             INSERT OR IGNORE INTO schema_migrations(version, applied_at_unix_ms)
+             VALUES (1, 0);
+             COMMIT;"
+        )?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
