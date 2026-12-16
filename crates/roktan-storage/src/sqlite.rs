@@ -1,6 +1,6 @@
 use roktan_application::{
     AutomationCheckpointError, AutomationCheckpointRepository, AutomationRepository,
-    AutomationRepositoryError, AutomationRun, AutomationRunRepository,
+    AutomationRepositoryError, AutomationRun, AutomationRunAttempt, AutomationRunRepository,
     AutomationRunRepositoryError, AutomationRunStatus, EventJournal, EventJournalEntry,
     WorkspaceRepository, WorkspaceRepositoryError,
 };
