@@ -1332,20 +1332,12 @@ mod tests {
             AutomationRunRepository::interrupt_running(&store, first.id(), 45).unwrap(),
             1
         );
-        let first_attempts = AutomationRunRepository::list_attempts(
-            &store,
-            first.id(),
-            first_run.id(),
-        )
-        .unwrap();
+        let first_attempts =
+            AutomationRunRepository::list_attempts(&store, first.id(), first_run.id()).unwrap();
         assert_eq!(first_attempts.len(), 1);
         assert_eq!(first_attempts[0].status(), AutomationRunStatus::Interrupted);
-        let second_attempts = AutomationRunRepository::list_attempts(
-            &store,
-            second.id(),
-            second_run.id(),
-        )
-        .unwrap();
+        let second_attempts =
+            AutomationRunRepository::list_attempts(&store, second.id(), second_run.id()).unwrap();
         assert_eq!(second_attempts.len(), 1);
         assert_eq!(second_attempts[0].status(), AutomationRunStatus::Running);
 
