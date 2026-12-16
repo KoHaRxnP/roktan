@@ -878,19 +878,27 @@ impl AutomationRunRepository for SqliteStore {
             .optional()
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         let Some((status, action_json)) = row else {
-            transaction.commit().map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            transaction
+                .commit()
+                .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
             return Ok(None);
         };
         if status != "interrupted" {
-            return Err(AutomationRunRepositoryError::new("only interrupted automation runs can be retried"));
+            return Err(AutomationRunRepositoryError::new(
+                "only interrupted automation runs can be retried",
+            ));
         }
-        let action_json = action_json.ok_or_else(|| AutomationRunRepositoryError::new(
-            "automation action snapshot is unavailable; manual review is required",
-        ))?;
+        let action_json = action_json.ok_or_else(|| {
+            AutomationRunRepositoryError::new(
+                "automation action snapshot is unavailable; manual review is required",
+            )
+        })?;
         let action: AutomationAction = serde_json::from_str(&action_json)
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         if action.retry_safety() != roktan_domain::RetrySafety::Idempotent {
-            return Err(AutomationRunRepositoryError::new("automation action is not eligible for automatic retry"));
+            return Err(AutomationRunRepositoryError::new(
+                "automation action is not eligible for automatic retry",
+            ));
         }
         let next_number: i64 = transaction
             .query_row(
@@ -906,7 +914,13 @@ impl AutomationRunRepository for SqliteStore {
                  (id, run_id, workspace_id, attempt_number, status,
                   started_at_unix_ms, finished_at_unix_ms, error)
                  VALUES (?1, ?2, ?3, ?4, 'running', ?5, NULL, NULL)",
-                params![attempt_id.to_string(), run_id.to_string(), workspace_id.to_string(), next_number, started_at_unix_ms],
+                params![
+                    attempt_id.to_string(),
+                    run_id.to_string(),
+                    workspace_id.to_string(),
+                    next_number,
+                    started_at_unix_ms
+                ],
             )
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         let changed = transaction
@@ -918,9 +932,13 @@ impl AutomationRunRepository for SqliteStore {
             )
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         if changed != 1 {
-            return Err(AutomationRunRepositoryError::new("automation run changed while retry was being claimed"));
+            return Err(AutomationRunRepositoryError::new(
+                "automation run changed while retry was being claimed",
+            ));
         }
-        transaction.commit().map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        transaction
+            .commit()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         Ok(Some(action))
     }
 }
@@ -1036,13 +1054,14 @@ mod tests {
         .unwrap();
         EventJournal::append(&store, &event).unwrap();
 
-        let run = AutomationRun::started(
+        let run = AutomationRun::started_with_action(
             Id::new(),
             workspace.id(),
             rule.id(),
             event.id(),
             rule.name(),
             event.event_type(),
+            rule.action().clone(),
             50,
         );
         assert!(AutomationRunRepository::claim(&store, &run).unwrap());
@@ -1082,8 +1101,85 @@ mod tests {
         assert_eq!(attempts[0].finished_at_unix_ms(), Some(60));
         assert_eq!(
             runs[0].action_snapshot(),
-            Some(&AutomationAction::SwitchObsScene { scene_name: "Live".into() })
+            Some(&AutomationAction::SwitchObsScene {
+                scene_name: "Live".into()
+            })
         );
+    }
+
+    #[test]
+    fn retries_interrupted_idempotent_run_with_a_new_attempt() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
+        let rule = AutomationRule::new(
+            Id::new(),
+            workspace.id(),
+            "Switch to live",
+            "stream.started",
+            AutomationAction::SwitchObsScene {
+                scene_name: "Live".into(),
+            },
+            true,
+            30,
+        )
+        .unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            40,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
+        EventJournal::append(&store, &event).unwrap();
+        let run = AutomationRun::started_with_action(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            rule.action().clone(),
+            50,
+        );
+        assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+        assert_eq!(
+            AutomationRunRepository::interrupt_running(&store, workspace.id(), 60).unwrap(),
+            1
+        );
+        let retried_action = AutomationRunRepository::retry_interrupted(
+            &store,
+            workspace.id(),
+            run.id(),
+            Id::new(),
+            70,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(retried_action, rule.action().clone());
+        AutomationRunRepository::finish(
+            &store,
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            AutomationRunStatus::Succeeded,
+            80,
+            None,
+        )
+        .unwrap();
+
+        let attempts =
+            AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[0].attempt_number(), 1);
+        assert_eq!(attempts[0].status(), AutomationRunStatus::Interrupted);
+        assert_eq!(attempts[1].attempt_number(), 2);
+        assert_eq!(attempts[1].status(), AutomationRunStatus::Succeeded);
+        assert_eq!(attempts[1].started_at_unix_ms(), 70);
     }
 
     #[test]
