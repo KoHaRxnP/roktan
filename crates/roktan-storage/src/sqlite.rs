@@ -833,6 +833,81 @@ impl AutomationRunRepository for SqliteStore {
         })
         .collect()
     }
+
+    fn retry_interrupted(
+        &self,
+        workspace_id: Id,
+        run_id: Id,
+        attempt_id: Id,
+        started_at_unix_ms: i64,
+    ) -> Result<Option<AutomationAction>, AutomationRunRepositoryError> {
+        if started_at_unix_ms < 0 {
+            return Err(AutomationRunRepositoryError::new("attempt timestamp must not be negative"));
+        }
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
+        let transaction = connection
+            .transaction()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let row = transaction
+            .query_row(
+                "SELECT runs.status, actions.action_json
+                 FROM automation_runs AS runs
+                 LEFT JOIN automation_run_actions AS actions ON actions.run_id = runs.id
+                 WHERE runs.workspace_id = ?1 AND runs.id = ?2",
+                params![workspace_id.to_string(), run_id.to_string()],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let Some((status, action_json)) = row else {
+            transaction.commit().map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            return Ok(None);
+        };
+        if status != "interrupted" {
+            return Err(AutomationRunRepositoryError::new("only interrupted automation runs can be retried"));
+        }
+        let action_json = action_json.ok_or_else(|| AutomationRunRepositoryError::new(
+            "automation action snapshot is unavailable; manual review is required",
+        ))?;
+        let action: AutomationAction = serde_json::from_str(&action_json)
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if action.retry_safety() != roktan_domain::RetrySafety::Idempotent {
+            return Err(AutomationRunRepositoryError::new("automation action is not eligible for automatic retry"));
+        }
+        let next_number: i64 = transaction
+            .query_row(
+                "SELECT COALESCE(MAX(attempt_number), 0) + 1
+                 FROM automation_run_attempts WHERE run_id = ?1",
+                [run_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        transaction
+            .execute(
+                "INSERT INTO automation_run_attempts
+                 (id, run_id, workspace_id, attempt_number, status,
+                  started_at_unix_ms, finished_at_unix_ms, error)
+                 VALUES (?1, ?2, ?3, ?4, 'running', ?5, NULL, NULL)",
+                params![attempt_id.to_string(), run_id.to_string(), workspace_id.to_string(), next_number, started_at_unix_ms],
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let changed = transaction
+            .execute(
+                "UPDATE automation_runs
+                 SET status = 'running', finished_at_unix_ms = NULL, error = NULL
+                 WHERE workspace_id = ?1 AND id = ?2 AND status = 'interrupted'",
+                params![workspace_id.to_string(), run_id.to_string()],
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if changed != 1 {
+            return Err(AutomationRunRepositoryError::new("automation run changed while retry was being claimed"));
+        }
+        transaction.commit().map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        Ok(Some(action))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -989,6 +1064,10 @@ mod tests {
         assert_eq!(attempts[0].attempt_number(), 1);
         assert_eq!(attempts[0].status(), AutomationRunStatus::Succeeded);
         assert_eq!(attempts[0].finished_at_unix_ms(), Some(60));
+        assert_eq!(
+            runs[0].action_snapshot(),
+            Some(&AutomationAction::SwitchObsScene { scene_name: "Live".into() })
+        );
     }
 
     #[test]

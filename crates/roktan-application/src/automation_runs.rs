@@ -296,6 +296,13 @@ pub trait AutomationRunRepository: Send + Sync {
         workspace_id: Id,
         run_id: Id,
     ) -> Result<Vec<AutomationRunAttempt>, AutomationRunRepositoryError>;
+    fn retry_interrupted(
+        &self,
+        workspace_id: Id,
+        run_id: Id,
+        attempt_id: Id,
+        started_at_unix_ms: i64,
+    ) -> Result<Option<AutomationAction>, AutomationRunRepositoryError>;
 }
 
 #[derive(Clone, Debug, Eq, Error, PartialEq)]

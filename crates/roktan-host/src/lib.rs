@@ -300,6 +300,70 @@ impl RoktanHost {
         )?)
     }
 
+    pub fn list_automation_attempts(
+        &self,
+        run_id: Id,
+    ) -> Result<Vec<roktan_application::AutomationRunAttempt>, HostError> {
+        Ok(AutomationRunRepository::list_attempts(
+            self.store.as_ref(),
+            self.workspace_id,
+            run_id,
+        )?)
+    }
+
+    /// Retries an interrupted idempotent run using its persisted action snapshot, never the live rule.
+    pub fn retry_automation_run(&self, run_id: Id) -> Result<AutomationRun, HostError> {
+        let run = AutomationRunRepository::list(self.store.as_ref(), self.workspace_id, 500)?
+            .into_iter()
+            .find(|run| run.id() == run_id)
+            .ok_or(HostError::AutomationRunNotFound(run_id))?;
+        if run.status() != AutomationRunStatus::Interrupted {
+            return Err(HostError::AutomationRetryRejected(
+                "only interrupted runs can be retried".into(),
+            ));
+        }
+        let action = AutomationRunRepository::retry_interrupted(
+            self.store.as_ref(),
+            self.workspace_id,
+            run_id,
+            Id::new(),
+            now_unix_ms().map_err(HostError::WorkerStart)?,
+        )?
+        .ok_or(HostError::AutomationRunNotFound(run_id))?;
+        let result = match &action {
+            AutomationAction::SwitchObsScene { scene_name } => {
+                let capability = Capability::new("scene.switch")?;
+                let command = IntegrationCommand::new(
+                    Id::new(),
+                    capability,
+                    json!({ "scene_name": scene_name }),
+                );
+                self.runtime.execute(OBS_INTEGRATION_ID, command)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            }
+        };
+        match result {
+            Ok(()) => AutomationRunRepository::finish(
+                self.store.as_ref(), self.workspace_id, run.rule_id(), run.event_id(),
+                AutomationRunStatus::Succeeded,
+                now_unix_ms().map_err(HostError::WorkerStart)?, None,
+            )?,
+            Err(error) => {
+                AutomationRunRepository::finish(
+                    self.store.as_ref(), self.workspace_id, run.rule_id(), run.event_id(),
+                    AutomationRunStatus::Failed,
+                    now_unix_ms().map_err(HostError::WorkerStart)?, Some(&error),
+                )?;
+                return Err(HostError::AutomationRetryFailed(error));
+            }
+        }
+        AutomationRunRepository::list(self.store.as_ref(), self.workspace_id, 500)?
+            .into_iter()
+            .find(|item| item.id() == run_id)
+            .ok_or(HostError::AutomationRunNotFound(run_id))
+    }
+
     /// Returns the most recent background-ingestion error, if any.
     pub fn last_ingestion_error(&self) -> Option<String> {
         self.last_ingestion_error
@@ -441,6 +505,12 @@ pub enum HostError {
     EventIngestion(#[from] IngestIntegrationEventsError),
     #[error("workspace does not exist: {0}")]
     WorkspaceNotFound(Id),
+    #[error("automation run does not exist in this workspace: {0}")]
+    AutomationRunNotFound(Id),
+    #[error("automation retry was rejected: {0}")]
+    AutomationRetryRejected(String),
+    #[error("automation retry failed: {0}")]
+    AutomationRetryFailed(String),
     #[error("Roktan host is already started")]
     AlreadyStarted,
     #[error("could not start event-ingestion worker: {0}")]
