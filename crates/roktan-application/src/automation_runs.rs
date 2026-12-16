@@ -221,15 +221,23 @@ impl AutomationRunAttempt {
         self
     }
     #[must_use]
-    pub fn with_failure_metadata(mut self, failure_code: Option<String>, retryable: Option<bool>) -> Self {
+    pub fn with_failure_metadata(
+        mut self,
+        failure_code: Option<String>,
+        retryable: Option<bool>,
+    ) -> Self {
         self.failure_code = failure_code;
         self.retryable = retryable;
         self
     }
     #[must_use]
-    pub fn failure_code(&self) -> Option<&str> { self.failure_code.as_deref() }
+    pub fn failure_code(&self) -> Option<&str> {
+        self.failure_code.as_deref()
+    }
     #[must_use]
-    pub fn retryable(&self) -> Option<bool> { self.retryable }
+    pub fn retryable(&self) -> Option<bool> {
+        self.retryable
+    }
     #[must_use]
     pub fn id(&self) -> Id {
         self.id
@@ -296,7 +304,14 @@ pub trait AutomationRunRepository: Send + Sync {
         retryable: Option<bool>,
     ) -> Result<(), AutomationRunRepositoryError> {
         let _ = (failure_code, retryable);
-        self.finish(workspace_id, rule_id, event_id, AutomationRunStatus::Failed, finished_at_unix_ms, Some(error))
+        self.finish(
+            workspace_id,
+            rule_id,
+            event_id,
+            AutomationRunStatus::Failed,
+            finished_at_unix_ms,
+            Some(error),
+        )
     }
     fn list(
         &self,

@@ -433,7 +433,8 @@ fn execute_automations_for_event(
 
         let action_result = match rule.action() {
             AutomationAction::SwitchObsScene { scene_name } => {
-                let capability = Capability::new("scene.switch").expect("static capability is valid");
+                let capability =
+                    Capability::new("scene.switch").expect("static capability is valid");
                 let command = IntegrationCommand::new(
                     Id::new(),
                     capability,
@@ -471,7 +472,10 @@ fn execute_automations_for_event(
                     &error,
                     failure_code,
                     retryable,
-                ).map_err(|finish_error| format!("{error}; could not persist failure: {finish_error}"))?;
+                )
+                .map_err(|finish_error| {
+                    format!("{error}; could not persist failure: {finish_error}")
+                })?;
                 action_errors.push(error);
             }
         }

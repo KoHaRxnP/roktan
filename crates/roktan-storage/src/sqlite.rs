@@ -145,11 +145,20 @@ impl SqliteStore {
             let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
-        if !attempt_columns.iter().any(|column| column == "failure_code") {
-            connection.execute("ALTER TABLE automation_run_attempts ADD COLUMN failure_code TEXT", [])?;
+        if !attempt_columns
+            .iter()
+            .any(|column| column == "failure_code")
+        {
+            connection.execute(
+                "ALTER TABLE automation_run_attempts ADD COLUMN failure_code TEXT",
+                [],
+            )?;
         }
         if !attempt_columns.iter().any(|column| column == "retryable") {
-            connection.execute("ALTER TABLE automation_run_attempts ADD COLUMN retryable INTEGER CHECK(retryable IN (0, 1))", [])?;
+            connection.execute(
+                "ALTER TABLE automation_run_attempts ADD COLUMN retryable INTEGER CHECK(retryable IN (0, 1))",
+                [],
+            )?;
         }
         connection.execute_batch(
             "BEGIN IMMEDIATE;
@@ -740,7 +749,6 @@ impl AutomationRunRepository for SqliteStore {
         Ok(())
     }
 
-
     fn finish_with_failure(
         &self,
         workspace_id: Id,
@@ -751,8 +759,18 @@ impl AutomationRunRepository for SqliteStore {
         failure_code: Option<&str>,
         retryable: Option<bool>,
     ) -> Result<(), AutomationRunRepositoryError> {
-        self.finish(workspace_id, rule_id, event_id, AutomationRunStatus::Failed, finished_at_unix_ms, Some(error))?;
-        let connection = self.connection.lock().map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
+        self.finish(
+            workspace_id,
+            rule_id,
+            event_id,
+            AutomationRunStatus::Failed,
+            finished_at_unix_ms,
+            Some(error),
+        )?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
         connection.execute(
             "UPDATE automation_run_attempts SET failure_code = ?1, retryable = ?2
              WHERE workspace_id = ?3 AND run_id = (
@@ -838,11 +856,10 @@ impl AutomationRunRepository for SqliteStore {
                 .map(|json| serde_json::from_str(&json))
                 .transpose()
                 .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
-            Ok(run.with_action_snapshot(action).with_persisted_state(
-                AutomationRunStatus::parse(&status)?,
-                finished,
-                error,
-            ).with_failure_metadata(failure_code, retryable.map(|value| value != 0)))
+            Ok(run
+                .with_action_snapshot(action)
+                .with_persisted_state(AutomationRunStatus::parse(&status)?, finished, error)
+                .with_failure_metadata(failure_code, retryable.map(|value| value != 0)))
         })
         .collect()
     }
