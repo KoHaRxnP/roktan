@@ -1197,6 +1197,66 @@ mod tests {
     }
 
     #[test]
+    fn persists_integration_failure_contract_per_attempt() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
+        let rule = AutomationRule::new(
+            Id::new(),
+            workspace.id(),
+            "Switch to live",
+            "stream.started",
+            AutomationAction::SwitchObsScene {
+                scene_name: "Live".into(),
+            },
+            true,
+            30,
+        )
+        .unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            40,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
+        EventJournal::append(&store, &event).unwrap();
+        let run = AutomationRun::started(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            50,
+        )
+        .with_action_snapshot(Some(rule.action().clone()));
+        assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+
+        AutomationRunRepository::finish_with_failure(
+            &store,
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            60,
+            "OBS connection timed out",
+            Some("connection.timeout"),
+            Some(true),
+        )
+        .unwrap();
+
+        let attempts =
+            AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
+        assert_eq!(attempts.len(), 1);
+        assert_eq!(attempts[0].failure_code(), Some("connection.timeout"));
+        assert_eq!(attempts[0].retryable(), Some(true));
+    }
+
+    #[test]
     fn retries_interrupted_idempotent_run_with_a_new_attempt() {
         let store = SqliteStore::in_memory().unwrap();
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
