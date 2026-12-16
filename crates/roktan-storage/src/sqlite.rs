@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS automation_run_attempts (
     started_at_unix_ms INTEGER NOT NULL CHECK(started_at_unix_ms >= 0),
     finished_at_unix_ms INTEGER,
     error TEXT,
+    failure_code TEXT,
+    retryable INTEGER CHECK(retryable IN (0, 1)),
     UNIQUE(run_id, attempt_number),
     CHECK((status = 'running' AND finished_at_unix_ms IS NULL)
        OR (status IN ('succeeded', 'failed', 'interrupted') AND finished_at_unix_ms IS NOT NULL))
@@ -138,6 +140,17 @@ impl SqliteStore {
     fn from_connection(connection: Connection) -> Result<Self, SqliteStoreError> {
         connection.execute_batch("PRAGMA foreign_keys = ON;")?;
         connection.execute_batch(INITIAL_SCHEMA)?;
+        let attempt_columns = {
+            let mut statement = connection.prepare("PRAGMA table_info(automation_run_attempts)")?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        if !attempt_columns.iter().any(|column| column == "failure_code") {
+            connection.execute("ALTER TABLE automation_run_attempts ADD COLUMN failure_code TEXT", [])?;
+        }
+        if !attempt_columns.iter().any(|column| column == "retryable") {
+            connection.execute("ALTER TABLE automation_run_attempts ADD COLUMN retryable INTEGER CHECK(retryable IN (0, 1))", [])?;
+        }
         connection.execute_batch(
             "BEGIN IMMEDIATE;
              CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -155,6 +168,8 @@ impl SqliteStore {
              WHERE id LIKE '%:attempt:%';
              INSERT OR IGNORE INTO schema_migrations(version, applied_at_unix_ms)
              VALUES (1, 0);
+             INSERT OR IGNORE INTO schema_migrations(version, applied_at_unix_ms)
+             VALUES (2, 0);
              COMMIT;",
         )?;
         Ok(Self {
@@ -725,6 +740,31 @@ impl AutomationRunRepository for SqliteStore {
         Ok(())
     }
 
+
+    fn finish_with_failure(
+        &self,
+        workspace_id: Id,
+        rule_id: Id,
+        event_id: Id,
+        finished_at_unix_ms: i64,
+        error: &str,
+        failure_code: Option<&str>,
+        retryable: Option<bool>,
+    ) -> Result<(), AutomationRunRepositoryError> {
+        self.finish(workspace_id, rule_id, event_id, AutomationRunStatus::Failed, finished_at_unix_ms, Some(error))?;
+        let connection = self.connection.lock().map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
+        connection.execute(
+            "UPDATE automation_run_attempts SET failure_code = ?1, retryable = ?2
+             WHERE workspace_id = ?3 AND run_id = (
+                 SELECT id FROM automation_runs WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5
+             ) AND attempt_number = (SELECT MAX(attempt_number) FROM automation_run_attempts WHERE run_id = (
+                 SELECT id FROM automation_runs WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5
+             ))",
+            params![failure_code, retryable.map(|value| if value { 1_i64 } else { 0_i64 }), workspace_id.to_string(), rule_id.to_string(), event_id.to_string()],
+        ).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        Ok(())
+    }
+
     fn list(
         &self,
         workspace_id: Id,
@@ -802,7 +842,7 @@ impl AutomationRunRepository for SqliteStore {
                 AutomationRunStatus::parse(&status)?,
                 finished,
                 error,
-            ))
+            ).with_failure_metadata(failure_code, retryable.map(|value| value != 0)))
         })
         .collect()
     }
@@ -819,7 +859,7 @@ impl AutomationRunRepository for SqliteStore {
         let mut statement = connection
             .prepare(
                 "SELECT id, run_id, workspace_id, attempt_number, status,
-                        started_at_unix_ms, finished_at_unix_ms, error
+                        started_at_unix_ms, finished_at_unix_ms, error, failure_code, retryable
                  FROM automation_run_attempts
                  WHERE workspace_id = ?1 AND run_id = ?2
                  ORDER BY attempt_number ASC",
@@ -838,12 +878,14 @@ impl AutomationRunRepository for SqliteStore {
                         row.get::<_, i64>(5)?,
                         row.get::<_, Option<i64>>(6)?,
                         row.get::<_, Option<String>>(7)?,
+                        row.get::<_, Option<String>>(8)?,
+                        row.get::<_, Option<i64>>(9)?,
                     ))
                 },
             )
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         rows.map(|row| {
-            let (id, run, workspace, number, status, started, finished, error) =
+            let (id, run, workspace, number, status, started, finished, error, failure_code, retryable) =
                 row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
             let attempt_number = u32::try_from(number).map_err(|_| {
                 AutomationRunRepositoryError::new("invalid automation attempt number")

@@ -433,17 +433,13 @@ fn execute_automations_for_event(
 
         let action_result = match rule.action() {
             AutomationAction::SwitchObsScene { scene_name } => {
-                let capability =
-                    Capability::new("scene.switch").map_err(|error| error.to_string())?;
+                let capability = Capability::new("scene.switch").expect("static capability is valid");
                 let command = IntegrationCommand::new(
                     Id::new(),
                     capability,
                     json!({ "scene_name": scene_name }),
                 );
-                runtime
-                    .execute(OBS_INTEGRATION_ID, command)
-                    .map(|_| ())
-                    .map_err(|error| format!("Automation '{}' failed: {error}", rule.name()))
+                runtime.execute(OBS_INTEGRATION_ID, command).map(|_| ())
             }
         };
 
@@ -461,19 +457,21 @@ fn execute_automations_for_event(
                 .map_err(|error| error.to_string())?;
                 executed += 1;
             }
-            Err(error) => {
-                AutomationRunRepository::finish(
+            Err(runtime_error) => {
+                let integration_error = runtime_error.integration_error();
+                let failure_code = integration_error.map(|error| error.code());
+                let retryable = integration_error.map(|error| error.is_retryable());
+                let error = format!("Automation '{}' failed: {runtime_error}", rule.name());
+                AutomationRunRepository::finish_with_failure(
                     store,
                     event.workspace_id(),
                     rule.id(),
                     event.id(),
-                    AutomationRunStatus::Failed,
                     now_unix_ms()?,
-                    Some(&error),
-                )
-                .map_err(|finish_error| {
-                    format!("{error}; could not persist failure: {finish_error}")
-                })?;
+                    &error,
+                    failure_code,
+                    retryable,
+                ).map_err(|finish_error| format!("{error}; could not persist failure: {finish_error}"))?;
                 action_errors.push(error);
             }
         }

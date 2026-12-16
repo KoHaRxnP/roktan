@@ -28,6 +28,8 @@ type AutomationAttempt = {
   startedAtUnixMs: number;
   finishedAtUnixMs: number | null;
   error: string | null;
+  failureCode: string | null;
+  retryable: boolean | null;
 };
 type AutomationRule = {
   id: string;
@@ -287,6 +289,8 @@ export default function App() {
                     <small>{new Date(attempt.startedAtUnixMs).toLocaleString()}</small>
                     <small>Duration · {formatDuration(attempt.startedAtUnixMs, attempt.finishedAtUnixMs)}{attempt.status === "running" ? " · ongoing" : ""}</small>
                     {attempt.error && <small className="run-error">{attempt.error}</small>}
+                    {attempt.failureCode && <small>Failure code · {attempt.failureCode}</small>}
+                    {attempt.retryable !== null && <small>Integration retry contract · {attempt.retryable ? "retryable" : "not retryable"}</small>}
                   </div>)}
                 </div>}
               </article>)}

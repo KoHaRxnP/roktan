@@ -282,6 +282,16 @@ pub enum RuntimeError {
     },
 }
 
+impl RuntimeError {
+    /// Returns the integration-provided failure contract when an adapter supplied the error.
+    pub fn integration_error(&self) -> Option<&IntegrationError> {
+        match self {
+            Self::Adapter { source, .. } => Some(source),
+            _ => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
