@@ -186,15 +186,45 @@ impl AutomationRunAttempt {
         finished_at_unix_ms: Option<i64>,
         error: Option<String>,
     ) -> Self {
-        Self { id, run_id, workspace_id, attempt_number, status, started_at_unix_ms, finished_at_unix_ms, error }
+        Self {
+            id,
+            run_id,
+            workspace_id,
+            attempt_number,
+            status,
+            started_at_unix_ms,
+            finished_at_unix_ms,
+            error,
+        }
     }
-    #[must_use] pub fn id(&self) -> Id { self.id }
-    #[must_use] pub fn run_id(&self) -> Id { self.run_id }
-    #[must_use] pub fn workspace_id(&self) -> Id { self.workspace_id }
-    #[must_use] pub fn attempt_number(&self) -> u32 { self.attempt_number }
-    #[must_use] pub fn status(&self) -> AutomationRunStatus { self.status }
-    #[must_use] pub fn started_at_unix_ms(&self) -> i64 { self.started_at_unix_ms }
-    #[must_use] pub fn finished_at_unix_ms(&self) -> Option<i64> { self.finished_at_unix_ms }
+    #[must_use]
+    pub fn id(&self) -> Id {
+        self.id
+    }
+    #[must_use]
+    pub fn run_id(&self) -> Id {
+        self.run_id
+    }
+    #[must_use]
+    pub fn workspace_id(&self) -> Id {
+        self.workspace_id
+    }
+    #[must_use]
+    pub fn attempt_number(&self) -> u32 {
+        self.attempt_number
+    }
+    #[must_use]
+    pub fn status(&self) -> AutomationRunStatus {
+        self.status
+    }
+    #[must_use]
+    pub fn started_at_unix_ms(&self) -> i64 {
+        self.started_at_unix_ms
+    }
+    #[must_use]
+    pub fn finished_at_unix_ms(&self) -> Option<i64> {
+        self.finished_at_unix_ms
+    }
     #[must_use] pub fn error(&self) -> Option<&str> { self.error.as_deref() }
 }
 
