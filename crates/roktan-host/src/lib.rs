@@ -338,22 +338,31 @@ impl RoktanHost {
                     capability,
                     json!({ "scene_name": scene_name }),
                 );
-                self.runtime.execute(OBS_INTEGRATION_ID, command)
+                self.runtime
+                    .execute(OBS_INTEGRATION_ID, command)
                     .map(|_| ())
                     .map_err(|error| error.to_string())
             }
         };
         match result {
             Ok(()) => AutomationRunRepository::finish(
-                self.store.as_ref(), self.workspace_id, run.rule_id(), run.event_id(),
+                self.store.as_ref(),
+                self.workspace_id,
+                run.rule_id(),
+                run.event_id(),
                 AutomationRunStatus::Succeeded,
-                now_unix_ms().map_err(HostError::WorkerStart)?, None,
+                now_unix_ms().map_err(HostError::WorkerStart)?,
+                None,
             )?,
             Err(error) => {
                 AutomationRunRepository::finish(
-                    self.store.as_ref(), self.workspace_id, run.rule_id(), run.event_id(),
+                    self.store.as_ref(),
+                    self.workspace_id,
+                    run.rule_id(),
+                    run.event_id(),
                     AutomationRunStatus::Failed,
-                    now_unix_ms().map_err(HostError::WorkerStart)?, Some(&error),
+                    now_unix_ms().map_err(HostError::WorkerStart)?,
+                    Some(&error),
                 )?;
                 return Err(HostError::AutomationRetryFailed(error));
             }

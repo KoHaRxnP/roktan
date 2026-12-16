@@ -857,7 +857,9 @@ impl AutomationRunRepository for SqliteStore {
         started_at_unix_ms: i64,
     ) -> Result<Option<AutomationAction>, AutomationRunRepositoryError> {
         if started_at_unix_ms < 0 {
-            return Err(AutomationRunRepositoryError::new("attempt timestamp must not be negative"));
+            return Err(AutomationRunRepositoryError::new(
+                "attempt timestamp must not be negative",
+            ));
         }
         let mut connection = self
             .connection
