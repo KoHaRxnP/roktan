@@ -12,7 +12,8 @@ pub use automation::{
 };
 pub use automation_checkpoint::{AutomationCheckpointError, AutomationCheckpointRepository};
 pub use automation_runs::{
-    AutomationRecoveryRecommendation, AutomationRun, AutomationRunRepository, AutomationRunRepositoryError, AutomationRunStatus,
+    AutomationRecoveryRecommendation, AutomationRun, AutomationRunRepository,
+    AutomationRunRepositoryError, AutomationRunStatus,
 };
 pub use events::{
     EventJournal, EventJournalEntry, IngestEvent, IngestEventError, IngestEventResult,
