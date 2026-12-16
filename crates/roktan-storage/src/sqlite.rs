@@ -902,8 +902,18 @@ impl AutomationRunRepository for SqliteStore {
             )
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         rows.map(|row| {
-            let (id, run, workspace, number, status, started, finished, error, failure_code, retryable) =
-                row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            let (
+                id,
+                run,
+                workspace,
+                number,
+                status,
+                started,
+                finished,
+                error,
+                failure_code,
+                retryable,
+            ) = row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
             let attempt_number = u32::try_from(number).map_err(|_| {
                 AutomationRunRepositoryError::new("invalid automation attempt number")
             })?;
