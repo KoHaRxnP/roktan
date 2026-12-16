@@ -124,7 +124,7 @@ impl SqliteStore {
              FROM automation_runs;
              INSERT OR IGNORE INTO schema_migrations(version, applied_at_unix_ms)
              VALUES (1, 0);
-             COMMIT;"
+             COMMIT;",
         )?;
         Ok(Self {
             connection: Mutex::new(connection),
