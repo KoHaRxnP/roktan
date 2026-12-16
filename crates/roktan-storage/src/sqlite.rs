@@ -83,6 +83,29 @@ CREATE TABLE IF NOT EXISTS automation_run_attempts (
 CREATE INDEX IF NOT EXISTS idx_automation_attempts_workspace_started
     ON automation_run_attempts(workspace_id, started_at_unix_ms DESC);
 
+CREATE TRIGGER IF NOT EXISTS automation_run_create_first_attempt
+AFTER INSERT ON automation_runs
+BEGIN
+    INSERT OR IGNORE INTO automation_run_attempts
+        (id, run_id, workspace_id, attempt_number, status,
+         started_at_unix_ms, finished_at_unix_ms, error)
+    VALUES (
+        NEW.id || ':attempt:1', NEW.id, NEW.workspace_id, 1, NEW.status,
+        NEW.started_at_unix_ms, NEW.finished_at_unix_ms, NEW.error
+    );
+END;
+
+CREATE TRIGGER IF NOT EXISTS automation_run_sync_attempt_status
+AFTER UPDATE OF status, finished_at_unix_ms, error ON automation_runs
+BEGIN
+    UPDATE automation_run_attempts
+    SET status = NEW.status,
+        finished_at_unix_ms = NEW.finished_at_unix_ms,
+        error = NEW.error
+    WHERE run_id = NEW.id
+      AND status = 'running';
+END;
+
 CREATE TABLE IF NOT EXISTS automation_checkpoints (
     workspace_id TEXT PRIMARY KEY NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
     last_sequence INTEGER NOT NULL CHECK(last_sequence >= 0),
@@ -713,6 +736,58 @@ impl AutomationRunRepository for SqliteStore {
         })
         .collect()
     }
+
+    fn list_attempts(
+        &self,
+        workspace_id: Id,
+        run_id: Id,
+    ) -> Result<Vec<AutomationRunAttempt>, AutomationRunRepositoryError> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
+        let mut statement = connection
+            .prepare(
+                "SELECT id, run_id, workspace_id, attempt_number, status,
+                        started_at_unix_ms, finished_at_unix_ms, error
+                 FROM automation_run_attempts
+                 WHERE workspace_id = ?1 AND run_id = ?2
+                 ORDER BY attempt_number ASC",
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let rows = statement
+            .query_map(params![workspace_id.to_string(), run_id.to_string()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, i64>(5)?,
+                    row.get::<_, Option<i64>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                ))
+            })
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        rows.map(|row| {
+            let (id, run, workspace, number, status, started, finished, error) =
+                row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            let attempt_number = u32::try_from(number)
+                .map_err(|_| AutomationRunRepositoryError::new("invalid automation attempt number"))?;
+            Ok(AutomationRunAttempt::new(
+                Id::parse(&id).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                Id::parse(&run).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                Id::parse(&workspace).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?,
+                attempt_number,
+                AutomationRunStatus::parse(&status)?,
+                started,
+                finished,
+                error,
+            ))
+        })
+        .collect()
+    }
+
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -864,6 +939,11 @@ mod tests {
         assert_eq!(runs[0].status(), AutomationRunStatus::Succeeded);
         assert_eq!(runs[0].finished_at_unix_ms(), Some(60));
         assert_eq!(runs[0].error(), None);
+        let attempts = AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
+        assert_eq!(attempts.len(), 1);
+        assert_eq!(attempts[0].attempt_number(), 1);
+        assert_eq!(attempts[0].status(), AutomationRunStatus::Succeeded);
+        assert_eq!(attempts[0].finished_at_unix_ms(), Some(60));
     }
 
     #[test]
