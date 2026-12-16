@@ -1203,16 +1203,16 @@ mod tests {
         )
         .unwrap();
         EventJournal::append(&store, &event).unwrap();
-        let run = AutomationRun::started_with_action(
+        let run = AutomationRun::started(
             Id::new(),
             workspace.id(),
             rule.id(),
             event.id(),
             rule.name(),
             event.event_type(),
-            rule.action().clone(),
             50,
-        );
+        )
+        .with_action_snapshot(Some(rule.action().clone()));
         assert!(AutomationRunRepository::claim(&store, &run).unwrap());
         assert_eq!(
             AutomationRunRepository::interrupt_running(&store, workspace.id(), 60).unwrap(),
@@ -1332,6 +1332,23 @@ mod tests {
             AutomationRunRepository::interrupt_running(&store, first.id(), 45).unwrap(),
             1
         );
+        let first_attempts = AutomationRunRepository::list_attempts(
+            &store,
+            first.id(),
+            first_run.id(),
+        )
+        .unwrap();
+        assert_eq!(first_attempts.len(), 1);
+        assert_eq!(first_attempts[0].status(), AutomationRunStatus::Interrupted);
+        let second_attempts = AutomationRunRepository::list_attempts(
+            &store,
+            second.id(),
+            second_run.id(),
+        )
+        .unwrap();
+        assert_eq!(second_attempts.len(), 1);
+        assert_eq!(second_attempts[0].status(), AutomationRunStatus::Running);
+
         let first_runs = AutomationRunRepository::list(&store, first.id(), 10).unwrap();
         let second_runs = AutomationRunRepository::list(&store, second.id(), 10).unwrap();
         assert_eq!(first_runs[0].status(), AutomationRunStatus::Interrupted);
