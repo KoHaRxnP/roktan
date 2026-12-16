@@ -95,7 +95,7 @@ BEGIN
         (id, run_id, workspace_id, attempt_number, status,
          started_at_unix_ms, finished_at_unix_ms, error)
     VALUES (
-        NEW.id || ':attempt:1', NEW.id, NEW.workspace_id, 1, NEW.status,
+        NEW.id, NEW.id, NEW.workspace_id, 1, NEW.status,
         NEW.started_at_unix_ms, NEW.finished_at_unix_ms, NEW.error
     );
 END;
@@ -147,9 +147,12 @@ impl SqliteStore {
              INSERT OR IGNORE INTO automation_run_attempts
                  (id, run_id, workspace_id, attempt_number, status,
                   started_at_unix_ms, finished_at_unix_ms, error)
-             SELECT id || ':attempt:1', id, workspace_id, 1, status,
+             SELECT id, id, workspace_id, 1, status,
                     started_at_unix_ms, finished_at_unix_ms, error
              FROM automation_runs;
+             UPDATE automation_run_attempts
+             SET id = run_id
+             WHERE id LIKE '%:attempt:%';
              INSERT OR IGNORE INTO schema_migrations(version, applied_at_unix_ms)
              VALUES (1, 0);
              COMMIT;",
