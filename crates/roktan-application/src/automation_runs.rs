@@ -1,5 +1,5 @@
 use roktan_core::Id;
-use roktan_domain::RetrySafety;
+use roktan_domain::{AutomationAction, RetrySafety};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -57,6 +57,7 @@ pub struct AutomationRun {
     event_id: Id,
     rule_name: String,
     event_type: String,
+    action_snapshot: Option<AutomationAction>,
     status: AutomationRunStatus,
     started_at_unix_ms: i64,
     finished_at_unix_ms: Option<i64>,
@@ -81,11 +82,47 @@ impl AutomationRun {
             event_id,
             rule_name: rule_name.into(),
             event_type: event_type.into(),
+            action_snapshot: None,
             status: AutomationRunStatus::Running,
             started_at_unix_ms,
             finished_at_unix_ms: None,
             error: None,
         }
+    }
+
+    #[must_use]
+    pub fn started_with_action(
+        id: Id,
+        workspace_id: Id,
+        rule_id: Id,
+        event_id: Id,
+        rule_name: impl Into<String>,
+        event_type: impl Into<String>,
+        action: AutomationAction,
+        started_at_unix_ms: i64,
+    ) -> Self {
+        let mut run = Self::started(
+            id,
+            workspace_id,
+            rule_id,
+            event_id,
+            rule_name,
+            event_type,
+            started_at_unix_ms,
+        );
+        run.action_snapshot = Some(action);
+        run
+    }
+
+    #[must_use]
+    pub fn with_action_snapshot(mut self, action: Option<AutomationAction>) -> Self {
+        self.action_snapshot = action;
+        self
+    }
+
+    #[must_use]
+    pub fn action_snapshot(&self) -> Option<&AutomationAction> {
+        self.action_snapshot.as_ref()
     }
 
     #[must_use]

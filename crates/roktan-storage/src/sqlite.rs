@@ -66,6 +66,11 @@ CREATE TABLE IF NOT EXISTS automation_runs (
 CREATE INDEX IF NOT EXISTS idx_automation_runs_workspace_started
     ON automation_runs(workspace_id, started_at_unix_ms DESC);
 
+CREATE TABLE IF NOT EXISTS automation_run_actions (
+    run_id TEXT PRIMARY KEY NOT NULL REFERENCES automation_runs(id) ON DELETE CASCADE,
+    action_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS automation_run_attempts (
     id TEXT PRIMARY KEY NOT NULL,
     run_id TEXT NOT NULL REFERENCES automation_runs(id) ON DELETE CASCADE,
@@ -586,11 +591,22 @@ fn current_unix_ms() -> i64 {
 
 impl AutomationRunRepository for SqliteStore {
     fn claim(&self, run: &AutomationRun) -> Result<bool, AutomationRunRepositoryError> {
-        let connection = self
+        if run.started_at_unix_ms() < 0 {
+            return Err(AutomationRunRepositoryError::new("run timestamp must not be negative"));
+        }
+        let action_json = run
+            .action_snapshot()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let mut connection = self
             .connection
             .lock()
             .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
-        let changed = connection
+        let transaction = connection
+            .transaction()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let changed = transaction
             .execute(
                 "INSERT OR IGNORE INTO automation_runs
                  (id, workspace_id, rule_id, event_id, rule_name, event_type, status,
@@ -606,6 +622,19 @@ impl AutomationRunRepository for SqliteStore {
                     run.started_at_unix_ms()
                 ],
             )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if changed == 1 {
+            if let Some(action_json) = action_json {
+                transaction
+                    .execute(
+                        "INSERT INTO automation_run_actions(run_id, action_json) VALUES (?1, ?2)",
+                        params![run.id().to_string(), action_json],
+                    )
+                    .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            }
+        }
+        transaction
+            .commit()
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         Ok(changed == 1)
     }
@@ -694,10 +723,13 @@ impl AutomationRunRepository for SqliteStore {
             .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
         let mut statement = connection
             .prepare(
-                "SELECT id, workspace_id, rule_id, event_id, rule_name, event_type,
-                        status, started_at_unix_ms, finished_at_unix_ms, error
-                 FROM automation_runs WHERE workspace_id = ?1
-                 ORDER BY started_at_unix_ms DESC, id DESC LIMIT ?2",
+                "SELECT runs.id, runs.workspace_id, runs.rule_id, runs.event_id, runs.rule_name, runs.event_type,
+                        runs.status, runs.started_at_unix_ms, runs.finished_at_unix_ms, runs.error,
+                        actions.action_json
+                 FROM automation_runs AS runs
+                 LEFT JOIN automation_run_actions AS actions ON actions.run_id = runs.id
+                 WHERE runs.workspace_id = ?1
+                 ORDER BY runs.started_at_unix_ms DESC, runs.id DESC LIMIT ?2",
             )
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         let rows = statement
@@ -713,11 +745,12 @@ impl AutomationRunRepository for SqliteStore {
                     row.get::<_, i64>(7)?,
                     row.get::<_, Option<i64>>(8)?,
                     row.get::<_, Option<String>>(9)?,
+                    row.get::<_, Option<String>>(10)?,
                 ))
             })
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         rows.map(|row| {
-            let (id, workspace, rule, event, name, event_type, status, started, finished, error) =
+            let (id, workspace, rule, event, name, event_type, status, started, finished, error, action_json) =
                 row.map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
             let run = AutomationRun::started(
                 Id::parse(&id)
@@ -732,7 +765,13 @@ impl AutomationRunRepository for SqliteStore {
                 event_type,
                 started,
             );
-            Ok(run.with_persisted_state(AutomationRunStatus::parse(&status)?, finished, error))
+            let action = action_json
+                .map(|json| serde_json::from_str(&json))
+                .transpose()
+                .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            Ok(run
+                .with_action_snapshot(action)
+                .with_persisted_state(AutomationRunStatus::parse(&status)?, finished, error))
         })
         .collect()
     }
