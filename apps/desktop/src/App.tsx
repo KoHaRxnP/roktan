@@ -37,6 +37,19 @@ type AutomationRule = {
   enabled: boolean;
 };
 
+function formatDuration(startedAtUnixMs: number, finishedAtUnixMs: number | null): string {
+  const elapsed = Math.max(0, (finishedAtUnixMs ?? Date.now()) - startedAtUnixMs);
+  if (elapsed < 1000) return `${elapsed} ms`;
+  const seconds = Math.floor(elapsed / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  if (minutes < 60) return remainingSeconds === 0 ? `${minutes}m` : `${minutes}m ${remainingSeconds}s`;
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes === 0 ? `${hours}h` : `${hours}h ${remainingMinutes}m`;
+}
+
 function isDesktop(): boolean {
   return isTauri();
 }
@@ -263,7 +276,7 @@ export default function App() {
             <div className="panel-header"><div><h3>Execution history</h3><p>Durable outcomes of triggered automation rules.</p></div><button className="text-button" onClick={refreshAutomationRuns}>Refresh</button></div>
             {automationRuns.length > 0 ? <div className="automation-list">
               {automationRuns.map((run) => <article className="automation-row" key={run.id}>
-                <div className="automation-copy"><strong>{run.ruleName}</strong><small>{run.eventType.replaceAll(".", " ")} · {new Date(run.startedAtUnixMs).toLocaleString()}</small>{run.error && <small className="run-error">{run.error}</small>}</div>
+                <div className="automation-copy"><strong>{run.ruleName}</strong><small>{run.eventType.replaceAll(".", " ")} · {new Date(run.startedAtUnixMs).toLocaleString()}</small><small>Total duration · {formatDuration(run.startedAtUnixMs, run.finishedAtUnixMs)}{run.status === "running" ? " · ongoing" : ""}</small>{run.error && <small className="run-error">{run.error}</small>}</div>
                 <span className={run.status === "succeeded" ? "connection-pill ready" : run.status === "failed" || run.status === "interrupted" ? "connection-pill failed" : "connection-pill"}>{run.status.toUpperCase()}</span>
                 <button className="text-button" onClick={() => toggleAttempts(run.id)}>{expandedRunId === run.id ? "Hide attempts" : "Attempts"}</button>
                 {run.status === "interrupted" && <button className="text-button" onClick={() => retryAutomation(run.id)}>Retry</button>}
@@ -272,6 +285,7 @@ export default function App() {
                     <strong>Attempt {attempt.attemptNumber}</strong>
                     <span>{attempt.status.toUpperCase()}</span>
                     <small>{new Date(attempt.startedAtUnixMs).toLocaleString()}</small>
+                    <small>Duration · {formatDuration(attempt.startedAtUnixMs, attempt.finishedAtUnixMs)}{attempt.status === "running" ? " · ongoing" : ""}</small>
                     {attempt.error && <small className="run-error">{attempt.error}</small>}
                   </div>)}
                 </div>}
