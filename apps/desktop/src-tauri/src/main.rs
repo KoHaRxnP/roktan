@@ -192,6 +192,26 @@ fn list_automation_runs(state: State<'_, DesktopState>) -> Result<Vec<roktan_app
 }
 
 #[tauri::command]
+fn list_automation_attempts(
+    run_id: String,
+    state: State<'_, DesktopState>,
+) -> Result<Vec<roktan_application::AutomationRunAttempt>, String> {
+    let run_id = Id::parse(&run_id).map_err(|error| format!("Invalid automation run ID: {error}"))?;
+    let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
+    host.list_automation_attempts(run_id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn retry_automation_run(
+    run_id: String,
+    state: State<'_, DesktopState>,
+) -> Result<roktan_application::AutomationRun, String> {
+    let run_id = Id::parse(&run_id).map_err(|error| format!("Invalid automation run ID: {error}"))?;
+    let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
+    host.retry_automation_run(run_id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn list_automation_rules(state: State<'_, DesktopState>) -> Result<Vec<roktan_domain::AutomationRule>, String> {
     let host = state.host.lock().map_err(|_| "Roktan host lock was poisoned")?;
     host.list_automation_rules().map_err(|error| error.to_string())
@@ -251,6 +271,8 @@ fn main() {
             list_recent_events,
             list_automation_rules,
             list_automation_runs,
+            list_automation_attempts,
+            retry_automation_run,
             create_automation_rule,
             set_automation_enabled,
             switch_obs_scene

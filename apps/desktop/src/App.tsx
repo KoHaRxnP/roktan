@@ -20,6 +20,15 @@ type AutomationRun = {
   finishedAtUnixMs: number | null;
   error: string | null;
 };
+type AutomationAttempt = {
+  id: string;
+  runId: string;
+  attemptNumber: number;
+  status: "running" | "succeeded" | "failed" | "interrupted";
+  startedAtUnixMs: number;
+  finishedAtUnixMs: number | null;
+  error: string | null;
+};
 type AutomationRule = {
   id: string;
   name: string;
@@ -39,6 +48,8 @@ export default function App() {
   const [recentEvents, setRecentEvents] = useState<RecentEvent[]>([]);
   const [automationRules, setAutomationRules] = useState<AutomationRule[]>([]);
   const [automationRuns, setAutomationRuns] = useState<AutomationRun[]>([]);
+  const [automationAttempts, setAutomationAttempts] = useState<Record<string, AutomationAttempt[]>>({});
+  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
   const [ruleName, setRuleName] = useState("");
   const [triggerEvent, setTriggerEvent] = useState("obs.stream.state_changed");
   const [targetScene, setTargetScene] = useState("");
@@ -85,6 +96,36 @@ export default function App() {
     try {
       const runs = await invoke<AutomationRun[]>("list_automation_runs");
       setAutomationRuns(runs);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  async function toggleAttempts(runId: string) {
+    if (!isDesktop()) return;
+    if (expandedRunId === runId) {
+      setExpandedRunId(null);
+      return;
+    }
+    setExpandedRunId(runId);
+    setError("");
+    try {
+      const attempts = await invoke<AutomationAttempt[]>("list_automation_attempts", { runId });
+      setAutomationAttempts((current) => ({ ...current, [runId]: attempts }));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  async function retryAutomation(runId: string) {
+    if (!isDesktop()) return;
+    setError("");
+    try {
+      await invoke("retry_automation_run", { runId });
+      await refreshAutomationRuns();
+      const attempts = await invoke<AutomationAttempt[]>("list_automation_attempts", { runId });
+      setAutomationAttempts((current) => ({ ...current, [runId]: attempts }));
+      setExpandedRunId(runId);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
@@ -224,6 +265,16 @@ export default function App() {
               {automationRuns.map((run) => <article className="automation-row" key={run.id}>
                 <div className="automation-copy"><strong>{run.ruleName}</strong><small>{run.eventType.replaceAll(".", " ")} · {new Date(run.startedAtUnixMs).toLocaleString()}</small>{run.error && <small className="run-error">{run.error}</small>}</div>
                 <span className={run.status === "succeeded" ? "connection-pill ready" : run.status === "failed" || run.status === "interrupted" ? "connection-pill failed" : "connection-pill"}>{run.status.toUpperCase()}</span>
+                <button className="text-button" onClick={() => toggleAttempts(run.id)}>{expandedRunId === run.id ? "Hide attempts" : "Attempts"}</button>
+                {run.status === "interrupted" && <button className="text-button" onClick={() => retryAutomation(run.id)}>Retry</button>}
+                {expandedRunId === run.id && <div className="automation-attempts">
+                  {(automationAttempts[run.id] ?? []).map((attempt) => <div className="automation-attempt" key={attempt.id}>
+                    <strong>Attempt {attempt.attemptNumber}</strong>
+                    <span>{attempt.status.toUpperCase()}</span>
+                    <small>{new Date(attempt.startedAtUnixMs).toLocaleString()}</small>
+                    {attempt.error && <small className="run-error">{attempt.error}</small>}
+                  </div>)}
+                </div>}
               </article>)}
             </div> : <p className="automation-empty">No executions recorded yet. History appears when matching events arrive.</p>}
           </section>
