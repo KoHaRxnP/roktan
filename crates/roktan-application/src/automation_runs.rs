@@ -142,12 +142,8 @@ impl AutomationRun {
 
         match retry_safety {
             RetrySafety::Idempotent => AutomationRecoveryRecommendation::RetryMayBeSafe,
-            RetrySafety::AtMostOnce => {
-                AutomationRecoveryRecommendation::DoNotRetryAutomatically
-            }
-            RetrySafety::ManualOnly => {
-                AutomationRecoveryRecommendation::RequiresManualReview
-            }
+            RetrySafety::AtMostOnce => AutomationRecoveryRecommendation::DoNotRetryAutomatically,
+            RetrySafety::ManualOnly => AutomationRecoveryRecommendation::RequiresManualReview,
         }
     }
 

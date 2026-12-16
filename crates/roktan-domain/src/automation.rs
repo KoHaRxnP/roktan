@@ -189,7 +189,9 @@ mod tests {
 
     #[test]
     fn classifies_scene_switch_as_idempotent() {
-        let action = AutomationAction::SwitchObsScene { scene_name: "Live".into() };
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Live".into(),
+        };
         assert_eq!(action.retry_safety(), RetrySafety::Idempotent);
     }
 
