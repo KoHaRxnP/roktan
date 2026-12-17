@@ -321,6 +321,15 @@ impl ObsAdapter {
 }
 
 impl IntegrationAdapter for ObsAdapter {
+    fn actions(&self) -> Vec<roktan_integration::IntegrationActionDescriptor> {
+        vec![roktan_integration::IntegrationActionDescriptor::new(
+            "obs.scene.switch", "Switch program scene", 1,
+            Capability::new("scene.switch").expect("static OBS capability is valid"),
+            json!({"type":"object","properties":{"scene_name":{"type":"string","minLength":1,"maxLength":100}},"required":["scene_name"],"additionalProperties":false}),
+            roktan_integration::IntegrationActionRetrySafety::Idempotent,
+        ).expect("static OBS action descriptor is valid")]
+    }
+
     fn descriptor(&self) -> &IntegrationDescriptor {
         &self.descriptor
     }
