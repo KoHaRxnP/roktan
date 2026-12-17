@@ -976,9 +976,11 @@ mod tests {
         runtime.register(Box::new(adapter)).unwrap();
         runtime.start(workspace.id()).unwrap();
 
-        assert!(process_due_automation_retries(&store, &runtime, workspace.id())
-            .unwrap()
-            .is_empty());
+        assert!(
+            process_due_automation_retries(&store, &runtime, workspace.id())
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(executions.load(Ordering::SeqCst), 0);
         let persisted = AutomationRunRepository::list(&store, workspace.id(), 10).unwrap();
         assert_eq!(persisted[0].status(), AutomationRunStatus::Succeeded);
@@ -986,14 +988,11 @@ mod tests {
             AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
         assert_eq!(attempts.len(), 2);
         assert_eq!(attempts[1].status(), AutomationRunStatus::Succeeded);
-        assert!(AutomationRetryScheduleRepository::list_due(
-            &store,
-            workspace.id(),
-            i64::MAX,
-            10,
-        )
-        .unwrap()
-        .is_empty());
+        assert!(
+            AutomationRetryScheduleRepository::list_due(&store, workspace.id(), i64::MAX, 10,)
+                .unwrap()
+                .is_empty()
+        );
 
         runtime.stop().unwrap();
     }
