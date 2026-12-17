@@ -1446,6 +1446,133 @@ mod tests {
     }
 
     #[test]
+    fn scheduled_retry_claim_is_due_numbered_workspace_scoped_and_atomic() {
+        let store = SqliteStore::in_memory().unwrap();
+        let first = Workspace::new(Id::new(), "First", 10).unwrap();
+        let second = Workspace::new(Id::new(), "Second", 20).unwrap();
+        WorkspaceRepository::insert(&store, &first).unwrap();
+        WorkspaceRepository::insert(&store, &second).unwrap();
+
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Snapshot scene".into(),
+        };
+        let rule = AutomationRule::new(
+            Id::new(),
+            first.id(),
+            "Switch scene",
+            "stream.started",
+            action.clone(),
+            true,
+            30,
+        )
+        .unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            first.id(),
+            "stream.started",
+            1,
+            40,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
+        EventJournal::append(&store, &event).unwrap();
+
+        let run = AutomationRun::started(
+            Id::new(),
+            first.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            50,
+        )
+        .with_action_snapshot(Some(action.clone()));
+        assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+        AutomationRunRepository::finish_with_failure(
+            &store,
+            first.id(),
+            rule.id(),
+            event.id(),
+            60,
+            "temporary integration failure",
+            AutomationFailureMetadata {
+                failure_code: Some("temporary"),
+                retryable: Some(true),
+            },
+        )
+        .unwrap();
+
+        let schedule =
+            AutomationRetrySchedule::new(run.id(), first.id(), 100, 2, 60).unwrap();
+        AutomationRetryScheduleRepository::schedule(&store, &schedule).unwrap();
+
+        assert!(AutomationRunRepository::start_scheduled_retry(
+            &store,
+            first.id(),
+            run.id(),
+            Id::new(),
+            2,
+            99,
+        )
+        .unwrap()
+        .is_none());
+        assert!(AutomationRunRepository::start_scheduled_retry(
+            &store,
+            second.id(),
+            run.id(),
+            Id::new(),
+            2,
+            100,
+        )
+        .unwrap()
+        .is_none());
+        assert!(AutomationRunRepository::start_scheduled_retry(
+            &store,
+            first.id(),
+            run.id(),
+            Id::new(),
+            3,
+            100,
+        )
+        .unwrap()
+        .is_none());
+
+        let attempt_id = Id::new();
+        let claimed = AutomationRunRepository::start_scheduled_retry(
+            &store,
+            first.id(),
+            run.id(),
+            attempt_id,
+            2,
+            100,
+        )
+        .unwrap();
+        assert_eq!(claimed, Some(action));
+
+        let attempts =
+            AutomationRunRepository::list_attempts(&store, first.id(), run.id()).unwrap();
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[1].id(), attempt_id);
+        assert_eq!(attempts[1].attempt_number(), 2);
+        assert_eq!(attempts[1].status(), AutomationRunStatus::Running);
+        assert_eq!(attempts[1].started_at_unix_ms(), 100);
+        assert_eq!(
+            AutomationRunRepository::list(&store, first.id(), 10).unwrap()[0].status(),
+            AutomationRunStatus::Running
+        );
+        assert!(AutomationRetryScheduleRepository::list_due(
+            &store,
+            first.id(),
+            1_000,
+            10
+        )
+        .unwrap()
+        .is_empty());
+    }
+
+    #[test]
     fn persists_and_lists_automation_rules_with_workspace_isolation() {
         let store = SqliteStore::in_memory().unwrap();
         let first = Workspace::new(Id::new(), "First", 10).unwrap();
