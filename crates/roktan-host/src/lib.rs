@@ -694,12 +694,164 @@ pub enum HostError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use roktan_application::WorkspaceRepository;
-    use roktan_domain::Workspace;
-    use roktan_integration::IntegrationState;
+    use roktan_application::{
+        AutomationRepository, AutomationRetryScheduleRepository, AutomationRunRepository,
+        EventJournal, WorkspaceRepository,
+    };
+    use roktan_domain::{AutomationRule, Workspace};
+    use roktan_integration::{
+        IntegrationAdapter, IntegrationContext, IntegrationDescriptor, IntegrationResponse,
+        IntegrationState,
+    };
+    use std::sync::atomic::AtomicUsize;
+
+    struct SuccessfulObsAdapter {
+        descriptor: IntegrationDescriptor,
+        capabilities: Vec<Capability>,
+        state: IntegrationState,
+        executions: Arc<AtomicUsize>,
+    }
+
+    impl SuccessfulObsAdapter {
+        fn new(executions: Arc<AtomicUsize>) -> Self {
+            Self {
+                descriptor: IntegrationDescriptor::new("obs.core", "Test OBS", 1).unwrap(),
+                capabilities: vec![Capability::new("scene.switch").unwrap()],
+                state: IntegrationState::Stopped,
+                executions,
+            }
+        }
+    }
+
+    impl IntegrationAdapter for SuccessfulObsAdapter {
+        fn descriptor(&self) -> &IntegrationDescriptor {
+            &self.descriptor
+        }
+
+        fn capabilities(&self) -> &[Capability] {
+            &self.capabilities
+        }
+
+        fn state(&self) -> IntegrationState {
+            self.state
+        }
+
+        fn start(&mut self, _context: IntegrationContext) -> Result<(), IntegrationError> {
+            self.state = IntegrationState::Ready;
+            Ok(())
+        }
+
+        fn stop(&mut self) -> Result<(), IntegrationError> {
+            self.state = IntegrationState::Stopped;
+            Ok(())
+        }
+
+        fn execute(
+            &mut self,
+            command: IntegrationCommand,
+        ) -> Result<roktan_integration::IntegrationResponse, IntegrationError> {
+            self.executions.fetch_add(1, Ordering::SeqCst);
+            Ok(IntegrationResponse::new(command.request_id(), json!({ "ok": true })))
+        }
+    }
 
     fn config() -> ObsAdapterConfig {
         ObsAdapterConfig::new("ws://127.0.0.1:4455", None, 33).unwrap()
+    }
+
+    #[test]
+    fn due_retry_executes_snapshot_and_completes_existing_run() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 1).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
+
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Snapshot scene".into(),
+        };
+        let rule = AutomationRule::new(
+            Id::new(),
+            workspace.id(),
+            "Switch scene",
+            "stream.started",
+            action.clone(),
+            true,
+            2,
+        )
+        .unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            3,
+            "test",
+            json!({}),
+        )
+        .unwrap();
+        EventJournal::append(&store, &event).unwrap();
+
+        let started_at = now_unix_ms().unwrap().saturating_sub(10);
+        let run = AutomationRun::started(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            started_at,
+        )
+        .with_action_snapshot(Some(action));
+        assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+
+        let failed_at = now_unix_ms().unwrap();
+        let due_at = failed_at;
+        let schedule =
+            AutomationRetrySchedule::new(run.id(), workspace.id(), due_at, 2, failed_at).unwrap();
+        AutomationRunRepository::finish_with_failure_and_schedule(
+            &store,
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            failed_at,
+            "temporary failure",
+            AutomationFailureMetadata {
+                failure_code: Some("connection.timeout"),
+                retryable: Some(true),
+            },
+            Some(&schedule),
+        )
+        .unwrap();
+
+        let executions = Arc::new(AtomicUsize::new(0));
+        let runtime = IntegrationRuntime::new();
+        runtime
+            .register(Box::new(SuccessfulObsAdapter::new(Arc::clone(&executions))))
+            .unwrap();
+        runtime.start(OBS_INTEGRATION_ID, workspace.id()).unwrap();
+
+        let errors = process_due_automation_retries(&store, &runtime, workspace.id()).unwrap();
+        assert!(errors.is_empty());
+        assert_eq!(executions.load(Ordering::SeqCst), 1);
+
+        let persisted_runs = AutomationRunRepository::list(&store, workspace.id(), 10).unwrap();
+        assert_eq!(persisted_runs.len(), 1);
+        assert_eq!(persisted_runs[0].id(), run.id());
+        assert_eq!(persisted_runs[0].status(), AutomationRunStatus::Succeeded);
+
+        let attempts =
+            AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[1].attempt_number(), 2);
+        assert_eq!(attempts[1].status(), AutomationRunStatus::Succeeded);
+        assert!(AutomationRetryScheduleRepository::list_due(
+            &store,
+            workspace.id(),
+            now_unix_ms().unwrap(),
+            10,
+        )
+        .unwrap()
+        .is_empty());
     }
 
     #[test]
