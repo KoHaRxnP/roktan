@@ -286,17 +286,25 @@ pub struct AutomationRetryPolicy {
 }
 
 impl AutomationRetryPolicy {
-    pub fn new(max_attempts: u32, initial_delay_ms: u64, max_delay_ms: u64)
-        -> Result<Self, AutomationRetryPolicyError>
-    {
+    pub fn new(
+        max_attempts: u32,
+        initial_delay_ms: u64,
+        max_delay_ms: u64,
+    ) -> Result<Self, AutomationRetryPolicyError> {
         if max_attempts == 0 || initial_delay_ms == 0 || max_delay_ms < initial_delay_ms {
             return Err(AutomationRetryPolicyError::InvalidConfiguration);
         }
-        Ok(Self { max_attempts, initial_delay_ms, max_delay_ms })
+        Ok(Self {
+            max_attempts,
+            initial_delay_ms,
+            max_delay_ms,
+        })
     }
 
     #[must_use]
-    pub fn max_attempts(self) -> u32 { self.max_attempts }
+    pub fn max_attempts(self) -> u32 {
+        self.max_attempts
+    }
 
     /// Returns the next due timestamp, or None when retry is unsafe or exhausted.
     pub fn next_retry_at(
@@ -318,9 +326,14 @@ impl AutomationRetryPolicy {
         }
         let exponent = completed_attempts.saturating_sub(1).min(63);
         let multiplier = 1_u64 << exponent;
-        let delay = self.initial_delay_ms.saturating_mul(multiplier).min(self.max_delay_ms);
-        let delay = i64::try_from(delay).map_err(|_| AutomationRetryPolicyError::TimestampOverflow)?;
-        let due_at = failed_at_unix_ms.checked_add(delay)
+        let delay = self
+            .initial_delay_ms
+            .saturating_mul(multiplier)
+            .min(self.max_delay_ms);
+        let delay =
+            i64::try_from(delay).map_err(|_| AutomationRetryPolicyError::TimestampOverflow)?;
+        let due_at = failed_at_unix_ms
+            .checked_add(delay)
             .ok_or(AutomationRetryPolicyError::TimestampOverflow)?;
         Ok(Some(due_at))
     }
@@ -439,7 +452,6 @@ mod recovery_tests {
         )
     }
 
-
     #[test]
     fn retry_policy_requires_explicit_integration_and_action_safety() {
         let policy = AutomationRetryPolicy::new(4, 1_000, 10_000).unwrap();
@@ -463,7 +475,9 @@ mod recovery_tests {
             None
         );
         assert_eq!(
-            policy.next_retry_at(&action, Some(true), 4, 10_000).unwrap(),
+            policy
+                .next_retry_at(&action, Some(true), 4, 10_000)
+                .unwrap(),
             None
         );
     }
