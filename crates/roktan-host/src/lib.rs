@@ -476,7 +476,29 @@ fn process_due_automation_retries(
                 let retryable = integration_error.map(|error| error.is_retryable());
                 let finished_at = now_unix_ms()?;
                 let message = format!("Scheduled automation retry failed: {runtime_error}");
-                AutomationRunRepository::finish_with_failure(
+                let attempts =
+                    AutomationRunRepository::list_attempts(store, workspace_id, schedule.run_id())
+                        .map_err(|error| error.to_string())?;
+                let completed_attempts = u32::try_from(attempts.len())
+                    .map_err(|_| "automation attempt count overflowed".to_owned())?;
+                let next_schedule = policy
+                    .next_retry_at(&action, retryable, completed_attempts, finished_at)
+                    .map_err(|error| error.to_string())?
+                    .map(|due_at| {
+                        let next_attempt_number = completed_attempts
+                            .checked_add(1)
+                            .ok_or_else(|| "automation attempt number overflowed".to_owned())?;
+                        AutomationRetrySchedule::new(
+                            schedule.run_id(),
+                            workspace_id,
+                            due_at,
+                            next_attempt_number,
+                            finished_at,
+                        )
+                        .map_err(|error| error.to_string())
+                    })
+                    .transpose()?;
+                AutomationRunRepository::finish_with_failure_and_schedule(
                     store,
                     workspace_id,
                     run.rule_id(),
@@ -487,32 +509,9 @@ fn process_due_automation_retries(
                         failure_code,
                         retryable,
                     },
+                    next_schedule.as_ref(),
                 )
                 .map_err(|error| error.to_string())?;
-
-                let attempts =
-                    AutomationRunRepository::list_attempts(store, workspace_id, schedule.run_id())
-                        .map_err(|error| error.to_string())?;
-                let completed_attempts = u32::try_from(attempts.len())
-                    .map_err(|_| "automation attempt count overflowed".to_owned())?;
-                if let Some(due_at) = policy
-                    .next_retry_at(&action, retryable, completed_attempts, finished_at)
-                    .map_err(|error| error.to_string())?
-                {
-                    let next_attempt_number = completed_attempts
-                        .checked_add(1)
-                        .ok_or_else(|| "automation attempt number overflowed".to_owned())?;
-                    let next = AutomationRetrySchedule::new(
-                        schedule.run_id(),
-                        workspace_id,
-                        due_at,
-                        next_attempt_number,
-                        finished_at,
-                    )
-                    .map_err(|error| error.to_string())?;
-                    AutomationRetryScheduleRepository::schedule(store, &next)
-                        .map_err(|error| error.to_string())?;
-                }
                 errors.push(message);
             }
         }
@@ -596,7 +595,33 @@ fn execute_automations_for_event(
                 let retryable = integration_error.map(|error| error.is_retryable());
                 let error = format!("Automation '{}' failed: {runtime_error}", rule.name());
                 let failed_at = now_unix_ms()?;
-                AutomationRunRepository::finish_with_failure(
+                let attempts =
+                    AutomationRunRepository::list_attempts(store, event.workspace_id(), run.id())
+                        .map_err(|attempt_error| {
+                            format!("{error}; could not read attempts: {attempt_error}")
+                        })?;
+                let completed_attempts = u32::try_from(attempts.len())
+                    .map_err(|_| "automation attempt count overflowed".to_owned())?;
+                let policy = AutomationRetryPolicy::new(4, 1_000, 60_000)
+                    .map_err(|policy_error| policy_error.to_string())?;
+                let next_schedule = policy
+                    .next_retry_at(rule.action(), retryable, completed_attempts, failed_at)
+                    .map_err(|policy_error| policy_error.to_string())?
+                    .map(|due_at| {
+                        let next_attempt_number = completed_attempts
+                            .checked_add(1)
+                            .ok_or_else(|| "automation attempt number overflowed".to_owned())?;
+                        AutomationRetrySchedule::new(
+                            run.id(),
+                            event.workspace_id(),
+                            due_at,
+                            next_attempt_number,
+                            failed_at,
+                        )
+                        .map_err(|schedule_error| schedule_error.to_string())
+                    })
+                    .transpose()?;
+                AutomationRunRepository::finish_with_failure_and_schedule(
                     store,
                     event.workspace_id(),
                     rule.id(),
@@ -607,38 +632,11 @@ fn execute_automations_for_event(
                         failure_code,
                         retryable,
                     },
+                    next_schedule.as_ref(),
                 )
                 .map_err(|finish_error| {
-                    format!("{error}; could not persist failure: {finish_error}")
+                    format!("{error}; could not persist failure and retry schedule: {finish_error}")
                 })?;
-
-                let attempts =
-                    AutomationRunRepository::list_attempts(store, event.workspace_id(), run.id())
-                        .map_err(|attempt_error| {
-                        format!("{error}; could not read attempts: {attempt_error}")
-                    })?;
-                let completed_attempts = u32::try_from(attempts.len())
-                    .map_err(|_| "automation attempt count overflowed".to_owned())?;
-                let policy = AutomationRetryPolicy::new(4, 1_000, 60_000)
-                    .map_err(|policy_error| policy_error.to_string())?;
-                if let Some(due_at) = policy
-                    .next_retry_at(rule.action(), retryable, completed_attempts, failed_at)
-                    .map_err(|policy_error| policy_error.to_string())?
-                {
-                    let next_attempt_number = completed_attempts
-                        .checked_add(1)
-                        .ok_or_else(|| "automation attempt number overflowed".to_owned())?;
-                    let schedule = AutomationRetrySchedule::new(
-                        run.id(),
-                        event.workspace_id(),
-                        due_at,
-                        next_attempt_number,
-                        failed_at,
-                    )
-                    .map_err(|schedule_error| schedule_error.to_string())?;
-                    AutomationRetryScheduleRepository::schedule(store, &schedule)
-                        .map_err(|schedule_error| schedule_error.to_string())?;
-                }
                 action_errors.push(error);
             }
         }

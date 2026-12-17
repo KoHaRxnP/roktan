@@ -395,6 +395,17 @@ pub trait AutomationRunRepository: Send + Sync {
             Some(error),
         )
     }
+    /// Atomically records a failed attempt and, when eligible, its next retry schedule.
+    fn finish_with_failure_and_schedule(
+        &self,
+        workspace_id: Id,
+        rule_id: Id,
+        event_id: Id,
+        finished_at_unix_ms: i64,
+        error: &str,
+        metadata: AutomationFailureMetadata<'_>,
+        schedule: Option<&AutomationRetrySchedule>,
+    ) -> Result<(), AutomationRunRepositoryError>;
     fn list(
         &self,
         workspace_id: Id,

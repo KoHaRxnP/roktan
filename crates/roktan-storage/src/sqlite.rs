@@ -939,6 +939,113 @@ impl AutomationRunRepository for SqliteStore {
         Ok(())
     }
 
+    fn finish_with_failure_and_schedule(
+        &self,
+        workspace_id: Id,
+        rule_id: Id,
+        event_id: Id,
+        finished_at_unix_ms: i64,
+        error: &str,
+        metadata: AutomationFailureMetadata<'_>,
+        schedule: Option<&AutomationRetrySchedule>,
+    ) -> Result<(), AutomationRunRepositoryError> {
+        if finished_at_unix_ms < 0
+            || schedule.is_some_and(|item| {
+                item.workspace_id() != workspace_id
+                    || item.created_at_unix_ms() != finished_at_unix_ms
+            })
+        {
+            return Err(AutomationRunRepositoryError::new(
+                "invalid automation failure or retry schedule",
+            ));
+        }
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
+        let transaction = connection
+            .transaction()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let bounded_error = error.chars().take(1000).collect::<String>();
+        let changed = transaction
+            .execute(
+                "UPDATE automation_runs
+                 SET status = 'failed', finished_at_unix_ms = ?1, error = ?2
+                 WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5 AND status = 'running'",
+                params![
+                    finished_at_unix_ms,
+                    bounded_error,
+                    workspace_id.to_string(),
+                    rule_id.to_string(),
+                    event_id.to_string()
+                ],
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if changed != 1 {
+            return Err(AutomationRunRepositoryError::new(
+                "automation run claim was not found or already completed",
+            ));
+        }
+        let metadata_changed = transaction
+            .execute(
+                "UPDATE automation_run_attempts
+                 SET failure_code = ?1, retryable = ?2
+                 WHERE workspace_id = ?3 AND run_id = (
+                     SELECT id FROM automation_runs
+                     WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5
+                 ) AND attempt_number = (
+                     SELECT MAX(attempt_number) FROM automation_run_attempts
+                     WHERE run_id = (
+                         SELECT id FROM automation_runs
+                         WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5
+                     )
+                 )",
+                params![
+                    metadata.failure_code,
+                    metadata.retryable.map(|value| if value { 1_i64 } else { 0_i64 }),
+                    workspace_id.to_string(),
+                    rule_id.to_string(),
+                    event_id.to_string()
+                ],
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if metadata_changed != 1 {
+            return Err(AutomationRunRepositoryError::new(
+                "latest automation attempt was not found",
+            ));
+        }
+        if let Some(schedule) = schedule {
+            let inserted = transaction
+                .execute(
+                    "INSERT INTO automation_retry_schedules
+                     (run_id, workspace_id, due_at_unix_ms, next_attempt_number, created_at_unix_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT(run_id) DO UPDATE SET
+                         due_at_unix_ms = excluded.due_at_unix_ms,
+                         next_attempt_number = excluded.next_attempt_number,
+                         created_at_unix_ms = excluded.created_at_unix_ms
+                     WHERE automation_retry_schedules.workspace_id = excluded.workspace_id",
+                    params![
+                        schedule.run_id().to_string(),
+                        schedule.workspace_id().to_string(),
+                        schedule.due_at_unix_ms(),
+                        schedule.next_attempt_number(),
+                        schedule.created_at_unix_ms()
+                    ],
+                )
+                .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            if inserted != 1 {
+                return Err(AutomationRunRepositoryError::new(
+                    "retry schedule belongs to a different workspace",
+                ));
+            }
+        }
+        transaction
+            .commit()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        Ok(())
+    }
+
     fn list(
         &self,
         workspace_id: Id,
@@ -1336,6 +1443,128 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn failure_and_retry_schedule_commit_or_roll_back_together() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Live".into(),
+        };
+        let rule = AutomationRule::new(
+            Id::new(),
+            workspace.id(),
+            "Switch scene",
+            "stream.started",
+            action.clone(),
+            true,
+            30,
+        )
+        .unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            40,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
+        EventJournal::append(&store, &event).unwrap();
+        let run = AutomationRun::started(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            50,
+        )
+        .with_action_snapshot(Some(action));
+        assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+        let retry = AutomationRetrySchedule::new(run.id(), workspace.id(), 1_060, 2, 60)
+            .unwrap();
+
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER reject_retry_schedule
+                 BEFORE INSERT ON automation_retry_schedules
+                 BEGIN
+                     SELECT RAISE(ABORT, 'simulated schedule write failure');
+                 END;",
+            )
+            .unwrap();
+
+        assert!(AutomationRunRepository::finish_with_failure_and_schedule(
+            &store,
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            60,
+            "temporary failure",
+            AutomationFailureMetadata {
+                failure_code: Some("temporary"),
+                retryable: Some(true),
+            },
+            Some(&retry),
+        )
+        .is_err());
+        let runs = AutomationRunRepository::list(&store, workspace.id(), 10).unwrap();
+        assert_eq!(runs[0].status(), AutomationRunStatus::Running);
+        let attempts =
+            AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
+        assert_eq!(attempts.len(), 1);
+        assert_eq!(attempts[0].status(), AutomationRunStatus::Running);
+        assert_eq!(attempts[0].failure_code(), None);
+        assert!(AutomationRetryScheduleRepository::list_due(
+            &store,
+            workspace.id(),
+            10_000,
+            10
+        )
+        .unwrap()
+        .is_empty());
+
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .execute_batch("DROP TRIGGER reject_retry_schedule;")
+            .unwrap();
+        AutomationRunRepository::finish_with_failure_and_schedule(
+            &store,
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            60,
+            "temporary failure",
+            AutomationFailureMetadata {
+                failure_code: Some("temporary"),
+                retryable: Some(true),
+            },
+            Some(&retry),
+        )
+        .unwrap();
+        assert_eq!(
+            AutomationRunRepository::list(&store, workspace.id(), 10).unwrap()[0].status(),
+            AutomationRunStatus::Failed
+        );
+        let attempts =
+            AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
+        assert_eq!(attempts[0].failure_code(), Some("temporary"));
+        assert_eq!(attempts[0].retryable(), Some(true));
+        assert_eq!(
+            AutomationRetryScheduleRepository::list_due(&store, workspace.id(), 1_060, 10)
+                .unwrap(),
+            vec![retry]
+        );
+    }
+
+    #[test]
     fn retry_schedules_are_ordered_due_and_isolated_by_workspace() {
         let store = SqliteStore::in_memory().unwrap();
         let first = Workspace::new(Id::new(), "First", 10).unwrap();
@@ -1504,8 +1733,7 @@ mod tests {
         )
         .unwrap();
 
-        let schedule =
-            AutomationRetrySchedule::new(run.id(), first.id(), 100, 2, 60).unwrap();
+        let schedule = AutomationRetrySchedule::new(run.id(), first.id(), 100, 2, 60).unwrap();
         AutomationRetryScheduleRepository::schedule(&store, &schedule).unwrap();
 
         assert!(AutomationRunRepository::start_scheduled_retry(
@@ -1562,14 +1790,11 @@ mod tests {
             AutomationRunRepository::list(&store, first.id(), 10).unwrap()[0].status(),
             AutomationRunStatus::Running
         );
-        assert!(AutomationRetryScheduleRepository::list_due(
-            &store,
-            first.id(),
-            1_000,
-            10
-        )
-        .unwrap()
-        .is_empty());
+        assert!(
+            AutomationRetryScheduleRepository::list_due(&store, first.id(), 1_000, 10)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
