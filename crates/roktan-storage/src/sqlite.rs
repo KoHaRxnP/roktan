@@ -652,14 +652,10 @@ impl AutomationRetryScheduleRepository for SqliteStore {
             let (run_id, workspace_id, due_at, next_attempt, created_at) =
                 row.map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
             schedules.push(AutomationRetrySchedule::new(
-                run_id.parse().map_err(|error: roktan_core::IdParseError| {
-                    AutomationRetryScheduleError::new(error.to_string())
-                })?,
-                workspace_id
-                    .parse()
-                    .map_err(|error: roktan_core::IdParseError| {
-                        AutomationRetryScheduleError::new(error.to_string())
-                    })?,
+                Id::parse(&run_id)
+                    .map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?,
+                Id::parse(&workspace_id)
+                    .map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?,
                 due_at,
                 next_attempt,
                 created_at,
