@@ -130,6 +130,40 @@ impl IntegrationRuntime {
         Ok(response)
     }
 
+    /// Asks an adapter to inspect a desired state without executing a mutation.
+    /// Returns None when the adapter does not implement reconciliation for this command.
+    pub fn reconcile(
+        &self,
+        id: &str,
+        command: IntegrationCommand,
+    ) -> Result<Option<bool>, RuntimeError> {
+        let (capabilities, adapter) = self.entry(id)?;
+        if !capabilities.contains(command.capability()) {
+            return Err(RuntimeError::CapabilityNotGranted {
+                integration_id: id.into(),
+                capability: command.capability().as_str().into(),
+            });
+        }
+        let mut adapter = adapter
+            .lock()
+            .map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        let state = catch_unwind(AssertUnwindSafe(|| adapter.state()))
+            .map_err(|_| RuntimeError::AdapterPanicked(id.into()))?;
+        if state != IntegrationState::Ready {
+            return Err(RuntimeError::NotReady {
+                integration_id: id.into(),
+                state,
+            });
+        }
+        match catch_unwind(AssertUnwindSafe(|| adapter.reconcile(command))) {
+            Ok(result) => result.map_err(|source| RuntimeError::Adapter {
+                integration_id: id.into(),
+                source,
+            }),
+            Err(_) => Err(RuntimeError::AdapterPanicked(id.into())),
+        }
+    }
+
     /// Returns pending integration events without acknowledging or removing them.
     pub fn pending_events(
         &self,

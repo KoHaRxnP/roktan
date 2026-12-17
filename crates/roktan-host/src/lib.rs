@@ -530,18 +530,12 @@ fn automation_action_is_satisfied(runtime: &IntegrationRuntime, action: &Automat
             let Ok(capability) = Capability::new("scene.list.read") else {
                 return false;
             };
-            let command = IntegrationCommand::new(Id::new(), capability, json!({}));
-            runtime
-                .execute(OBS_INTEGRATION_ID, command)
-                .ok()
-                .and_then(|response| {
-                    response
-                        .output()
-                        .get("current_program_scene_name")
-                        .and_then(Value::as_str)
-                        .map(|current_scene| current_scene == scene_name)
-                })
-                .unwrap_or(false)
+            let command = IntegrationCommand::new(
+                Id::new(),
+                capability,
+                json!({ "desired_program_scene_name": scene_name }),
+            );
+            matches!(runtime.reconcile(OBS_INTEGRATION_ID, command), Ok(Some(true)))
         }
     }
 }
@@ -589,17 +583,10 @@ fn execute_automations_for_event(
             continue;
         }
 
-        let action_result = match rule.action() {
-            AutomationAction::SwitchObsScene { scene_name } => {
-                let capability =
-                    Capability::new("scene.switch").expect("static capability is valid");
-                let command = IntegrationCommand::new(
-                    Id::new(),
-                    capability,
-                    json!({ "scene_name": scene_name }),
-                );
-                runtime.execute(OBS_INTEGRATION_ID, command).map(|_| ())
-            }
+        let action_result = if automation_action_is_satisfied(runtime, rule.action()) {
+            Ok(())
+        } else {
+            execute_automation_action(runtime, rule.action())
         };
 
         match action_result {
@@ -803,6 +790,25 @@ mod tests {
                 command.request_id(),
                 json!({ "ok": true }),
             ))
+        }
+
+        fn reconcile(
+            &mut self,
+            command: IntegrationCommand,
+        ) -> Result<Option<bool>, IntegrationError> {
+            if command.capability().as_str() != "scene.list.read" {
+                return Ok(None);
+            }
+            let desired_scene = command
+                .input()
+                .get("desired_program_scene_name")
+                .and_then(Value::as_str)
+                .ok_or_else(|| IntegrationError::new(
+                    "test.invalid_reconciliation_target",
+                    "Missing desired scene",
+                    false,
+                ).unwrap())?;
+            Ok(Some(self.current_scene == desired_scene))
         }
     }
 

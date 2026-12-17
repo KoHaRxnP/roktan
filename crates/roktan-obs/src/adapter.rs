@@ -486,6 +486,34 @@ impl IntegrationAdapter for ObsAdapter {
         Ok(IntegrationResponse::new(command.request_id(), output))
     }
 
+    fn reconcile(
+        &mut self,
+        command: IntegrationCommand,
+    ) -> Result<Option<bool>, IntegrationError> {
+        if command.capability().as_str() != "scene.list.read" {
+            return Ok(None);
+        }
+        let desired_scene = command
+            .input()
+            .get("desired_program_scene_name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.trim().is_empty())
+            .ok_or_else(|| {
+                adapter_error(
+                    "obs.invalid_reconciliation_target",
+                    "scene reconciliation requires desired_program_scene_name",
+                    false,
+                )
+            })?
+            .to_owned();
+        let response = self.execute(command)?;
+        let current_scene = response
+            .output()
+            .get("current_program_scene_name")
+            .and_then(Value::as_str);
+        Ok(Some(current_scene == Some(desired_scene.as_str())))
+    }
+
     fn pending_events(&mut self, limit: usize) -> Vec<EventEnvelope> {
         ObsAdapter::pending_events(self, limit)
     }

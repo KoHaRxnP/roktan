@@ -171,6 +171,16 @@ pub trait IntegrationAdapter: Send + Sync {
         command: IntegrationCommand,
     ) -> Result<IntegrationResponse, IntegrationError>;
 
+    /// Inspects whether the desired state described by a read-capability command
+    /// is already satisfied. None means unsupported; Some(false) means not satisfied.
+    fn reconcile(
+        &mut self,
+        command: IntegrationCommand,
+    ) -> Result<Option<bool>, IntegrationError> {
+        let _ = command;
+        Ok(None)
+    }
+
     /// Returns a stable view of unacknowledged events without removing them.
     fn pending_events(&mut self, limit: usize) -> Vec<EventEnvelope> {
         let _ = limit;
