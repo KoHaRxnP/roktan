@@ -974,7 +974,7 @@ mod tests {
         adapter.current_scene = "Already active".into();
         let runtime = IntegrationRuntime::new();
         runtime.register(Box::new(adapter)).unwrap();
-        runtime.start(workspace.id()).unwrap();
+        runtime.start("obs.core", workspace.id()).unwrap();
 
         assert!(
             process_due_automation_retries(&store, &runtime, workspace.id())
@@ -994,7 +994,7 @@ mod tests {
                 .is_empty()
         );
 
-        runtime.stop().unwrap();
+        runtime.stop("obs.core").unwrap();
     }
 
     #[test]
