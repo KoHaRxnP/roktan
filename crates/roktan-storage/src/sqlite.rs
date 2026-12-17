@@ -1304,6 +1304,83 @@ mod tests {
     }
 
     #[test]
+    fn rolls_back_run_completion_when_failure_metadata_cannot_be_persisted() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
+        let rule = AutomationRule::new(
+            Id::new(),
+            workspace.id(),
+            "Switch to live",
+            "stream.started",
+            AutomationAction::SwitchObsScene {
+                scene_name: "Live".into(),
+            },
+            true,
+            30,
+        )
+        .unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            40,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
+        EventJournal::append(&store, &event).unwrap();
+        let run = AutomationRun::started(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            50,
+        )
+        .with_action_snapshot(Some(rule.action().clone()));
+        assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+
+        store
+            .connection
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER reject_failure_metadata
+                 BEFORE UPDATE OF failure_code ON automation_run_attempts
+                 BEGIN
+                     SELECT RAISE(ABORT, 'simulated metadata write failure');
+                 END;",
+            )
+            .unwrap();
+
+        assert!(AutomationRunRepository::finish_with_failure(
+            &store,
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            60,
+            "OBS connection timed out",
+            AutomationFailureMetadata {
+                failure_code: Some("connection.timeout"),
+                retryable: Some(true),
+            },
+        )
+        .is_err());
+
+        let runs = AutomationRunRepository::list(&store, workspace.id(), 10).unwrap();
+        assert_eq!(runs[0].status(), AutomationRunStatus::Running);
+        let attempts =
+            AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
+        assert_eq!(attempts.len(), 1);
+        assert_eq!(attempts[0].status(), AutomationRunStatus::Running);
+        assert_eq!(attempts[0].failure_code(), None);
+    }
+
+    #[test]
     fn retries_interrupted_idempotent_run_with_a_new_attempt() {
         let store = SqliteStore::in_memory().unwrap();
         let workspace = Workspace::new(Id::new(), "Studio", 10).unwrap();
