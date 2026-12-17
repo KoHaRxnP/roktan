@@ -272,6 +272,70 @@ impl AutomationRunAttempt {
     }
 }
 
+
+/// Bounded exponential retry policy for failed automation attempts.
+///
+/// A retry requires an explicit retryable integration failure and an idempotent
+/// action snapshot. The attempt limit includes the initial execution.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationRetryPolicy {
+    max_attempts: u32,
+    initial_delay_ms: u64,
+    max_delay_ms: u64,
+}
+
+impl AutomationRetryPolicy {
+    pub fn new(max_attempts: u32, initial_delay_ms: u64, max_delay_ms: u64)
+        -> Result<Self, AutomationRetryPolicyError>
+    {
+        if max_attempts == 0 || initial_delay_ms == 0 || max_delay_ms < initial_delay_ms {
+            return Err(AutomationRetryPolicyError::InvalidConfiguration);
+        }
+        Ok(Self { max_attempts, initial_delay_ms, max_delay_ms })
+    }
+
+    #[must_use]
+    pub fn max_attempts(self) -> u32 { self.max_attempts }
+
+    /// Returns the next due timestamp, or None when retry is unsafe or exhausted.
+    pub fn next_retry_at(
+        self,
+        action: &AutomationAction,
+        integration_retryable: Option<bool>,
+        completed_attempts: u32,
+        failed_at_unix_ms: i64,
+    ) -> Result<Option<i64>, AutomationRetryPolicyError> {
+        if failed_at_unix_ms < 0 {
+            return Err(AutomationRetryPolicyError::InvalidTimestamp);
+        }
+        if integration_retryable != Some(true)
+            || action.retry_safety() != RetrySafety::Idempotent
+            || completed_attempts == 0
+            || completed_attempts >= self.max_attempts
+        {
+            return Ok(None);
+        }
+        let exponent = completed_attempts.saturating_sub(1).min(63);
+        let multiplier = 1_u64 << exponent;
+        let delay = self.initial_delay_ms.saturating_mul(multiplier).min(self.max_delay_ms);
+        let delay = i64::try_from(delay).map_err(|_| AutomationRetryPolicyError::TimestampOverflow)?;
+        let due_at = failed_at_unix_ms.checked_add(delay)
+            .ok_or(AutomationRetryPolicyError::TimestampOverflow)?;
+        Ok(Some(due_at))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Error, PartialEq)]
+pub enum AutomationRetryPolicyError {
+    #[error("retry policy configuration is invalid")]
+    InvalidConfiguration,
+    #[error("retry timestamp cannot be negative")]
+    InvalidTimestamp,
+    #[error("retry timestamp overflowed")]
+    TimestampOverflow,
+}
+
 /// Structured failure details supplied by an integration when an action fails.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AutomationFailureMetadata<'a> {
@@ -373,6 +437,36 @@ mod recovery_tests {
             Some(20),
             Some("outcome unknown".into()),
         )
+    }
+
+
+    #[test]
+    fn retry_policy_requires_explicit_integration_and_action_safety() {
+        let policy = AutomationRetryPolicy::new(4, 1_000, 10_000).unwrap();
+        let action = AutomationAction::SwitchObsScene { scene_name: "Starting".into() };
+        assert_eq!(policy.next_retry_at(&action, Some(true), 1, 10_000).unwrap(), Some(11_000));
+        assert_eq!(policy.next_retry_at(&action, None, 1, 10_000).unwrap(), None);
+        assert_eq!(policy.next_retry_at(&action, Some(false), 1, 10_000).unwrap(), None);
+        assert_eq!(policy.next_retry_at(&action, Some(true), 4, 10_000).unwrap(), None);
+    }
+
+    #[test]
+    fn retry_policy_uses_capped_exponential_backoff() {
+        let policy = AutomationRetryPolicy::new(6, 1_000, 3_000).unwrap();
+        let action = AutomationAction::SwitchObsScene { scene_name: "Starting".into() };
+        assert_eq!(policy.next_retry_at(&action, Some(true), 1, 5_000).unwrap(), Some(6_000));
+        assert_eq!(policy.next_retry_at(&action, Some(true), 2, 5_000).unwrap(), Some(7_000));
+        assert_eq!(policy.next_retry_at(&action, Some(true), 3, 5_000).unwrap(), Some(8_000));
+        assert_eq!(policy.next_retry_at(&action, Some(true), 4, 5_000).unwrap(), Some(8_000));
+    }
+
+    #[test]
+    fn retry_policy_rejects_invalid_configuration_and_timestamps() {
+        assert_eq!(AutomationRetryPolicy::new(0, 1_000, 1_000), Err(AutomationRetryPolicyError::InvalidConfiguration));
+        assert_eq!(AutomationRetryPolicy::new(3, 2_000, 1_000), Err(AutomationRetryPolicyError::InvalidConfiguration));
+        let policy = AutomationRetryPolicy::new(3, 1_000, 2_000).unwrap();
+        let action = AutomationAction::SwitchObsScene { scene_name: "Starting".into() };
+        assert_eq!(policy.next_retry_at(&action, Some(true), 1, -1), Err(AutomationRetryPolicyError::InvalidTimestamp));
     }
 
     #[test]

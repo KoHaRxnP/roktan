@@ -12,7 +12,8 @@ pub use automation::{
 };
 pub use automation_checkpoint::{AutomationCheckpointError, AutomationCheckpointRepository};
 pub use automation_runs::{
-    AutomationFailureMetadata, AutomationRecoveryRecommendation, AutomationRun,
+    AutomationFailureMetadata, AutomationRecoveryRecommendation, AutomationRetryPolicy,
+    AutomationRetryPolicyError, AutomationRun,
     AutomationRunAttempt, AutomationRunRepository, AutomationRunRepositoryError,
     AutomationRunStatus,
 };
