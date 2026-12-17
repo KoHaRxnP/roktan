@@ -190,16 +190,16 @@ impl IntegrationActionDescriptor {
         let id = id.into().trim().to_ascii_lowercase();
         let display_name = display_name.into().trim().to_owned();
         if !valid_id(&id) {
-            return Err(IntegrationContractError::InvalidIntegrationId);
+            return Err(IntegrationContractError::InvalidActionId);
         }
         if display_name.is_empty() || display_name.len() > 120 {
-            return Err(IntegrationContractError::InvalidDisplayName);
+            return Err(IntegrationContractError::InvalidActionDisplayName);
         }
         if version == 0 {
-            return Err(IntegrationContractError::InvalidApiVersion);
+            return Err(IntegrationContractError::InvalidActionVersion);
         }
         if !input_schema.is_object() {
-            return Err(IntegrationContractError::InvalidCapability);
+            return Err(IntegrationContractError::InvalidInputSchema);
         }
         Ok(Self {
             id,
@@ -294,6 +294,14 @@ pub enum IntegrationContractError {
     InvalidApiVersion,
     #[error("capability must be a valid non-empty identifier")]
     InvalidCapability,
+    #[error("action id must use a valid namespace.name format")]
+    InvalidActionId,
+    #[error("action display name must contain between 1 and 120 bytes")]
+    InvalidActionDisplayName,
+    #[error("action version must be greater than zero")]
+    InvalidActionVersion,
+    #[error("action input schema must be a JSON object")]
+    InvalidInputSchema,
 }
 
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
@@ -383,6 +391,81 @@ mod tests {
         assert_eq!(command.request_id(), response.request_id());
         assert_eq!(command.capability().as_str(), "scene.list.read");
         assert_eq!(response.output(), &json!({"scenes": []}));
+    }
+
+    #[test]
+    fn action_descriptor_validates_contract_and_normalizes_identity() {
+        let descriptor = IntegrationActionDescriptor::new(
+            " OBS.Scene_Switch ",
+            " Switch scene ",
+            1,
+            Capability::new("scene.switch").unwrap(),
+            json!({"type": "object"}),
+            IntegrationActionRetrySafety::Idempotent,
+        )
+        .unwrap();
+
+        assert_eq!(descriptor.id(), "obs.scene_switch");
+        assert_eq!(descriptor.display_name(), "Switch scene");
+        assert_eq!(descriptor.version(), 1);
+        assert_eq!(descriptor.capability().as_str(), "scene.switch");
+        assert_eq!(
+            descriptor.retry_safety(),
+            IntegrationActionRetrySafety::Idempotent
+        );
+    }
+
+    #[test]
+    fn action_descriptor_rejects_invalid_fields_with_specific_errors() {
+        let capability = Capability::new("scene.switch").unwrap();
+        let schema = json!({"type": "object"});
+        let safety = IntegrationActionRetrySafety::Idempotent;
+
+        assert_eq!(
+            IntegrationActionDescriptor::new(
+                "invalid", "Action", 1, capability.clone(), schema.clone(), safety
+            )
+            .unwrap_err(),
+            IntegrationContractError::InvalidActionId
+        );
+        assert_eq!(
+            IntegrationActionDescriptor::new(
+                "obs.scene_switch", "", 1, capability.clone(), schema.clone(), safety
+            )
+            .unwrap_err(),
+            IntegrationContractError::InvalidActionDisplayName
+        );
+        assert_eq!(
+            IntegrationActionDescriptor::new(
+                "obs.scene_switch", "Action", 0, capability.clone(), schema.clone(), safety
+            )
+            .unwrap_err(),
+            IntegrationContractError::InvalidActionVersion
+        );
+        assert_eq!(
+            IntegrationActionDescriptor::new(
+                "obs.scene_switch", "Action", 1, capability, json!([]), safety
+            )
+            .unwrap_err(),
+            IntegrationContractError::InvalidInputSchema
+        );
+    }
+
+    #[test]
+    fn action_descriptor_round_trips_through_serde() {
+        let descriptor = IntegrationActionDescriptor::new(
+            "obs.scene_switch",
+            "Switch scene",
+            1,
+            Capability::new("scene.switch").unwrap(),
+            json!({"type": "object", "required": ["scene_name"]}),
+            IntegrationActionRetrySafety::Idempotent,
+        )
+        .unwrap();
+
+        let encoded = serde_json::to_string(&descriptor).unwrap();
+        let decoded: IntegrationActionDescriptor = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, descriptor);
     }
 
     #[test]
