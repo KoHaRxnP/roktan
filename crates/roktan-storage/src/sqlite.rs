@@ -1222,11 +1222,23 @@ mod tests {
             scene_name: "Live".into(),
         };
         let first_run = AutomationRun::started(
-            Id::new(), first.id(), Id::new(), Id::new(), "First rule", "stream.started", 30,
+            Id::new(),
+            first.id(),
+            Id::new(),
+            Id::new(),
+            "First rule",
+            "stream.started",
+            30,
         )
         .with_action_snapshot(Some(action.clone()));
         let second_run = AutomationRun::started(
-            Id::new(), second.id(), Id::new(), Id::new(), "Second rule", "stream.started", 30,
+            Id::new(),
+            second.id(),
+            Id::new(),
+            Id::new(),
+            "Second rule",
+            "stream.started",
+            30,
         )
         .with_action_snapshot(Some(action));
 
@@ -1242,20 +1254,26 @@ mod tests {
         AutomationRetryScheduleRepository::schedule(&store, &earlier).unwrap();
         AutomationRetryScheduleRepository::schedule(&store, &other_workspace).unwrap();
 
-        let due = AutomationRetryScheduleRepository::list_due(&store, first.id(), 400, 10)
-            .unwrap();
+        let due = AutomationRetryScheduleRepository::list_due(&store, first.id(), 400, 10).unwrap();
         assert_eq!(due, vec![earlier]);
-        assert!(AutomationRetryScheduleRepository::list_due(&store, second.id(), 400, 10)
-            .unwrap()
-            .is_empty());
+        assert!(
+            AutomationRetryScheduleRepository::list_due(&store, second.id(), 400, 10)
+                .unwrap()
+                .is_empty()
+        );
 
-        assert!(AutomationRetryScheduleRepository::remove(&store, first.id(), first_run.id())
-            .unwrap());
-        assert!(!AutomationRetryScheduleRepository::remove(&store, second.id(), first_run.id())
-            .unwrap());
-        assert!(AutomationRetryScheduleRepository::list_due(&store, first.id(), 1_000, 10)
-            .unwrap()
-            .is_empty());
+        assert!(
+            AutomationRetryScheduleRepository::remove(&store, first.id(), first_run.id()).unwrap()
+        );
+        assert!(
+            !AutomationRetryScheduleRepository::remove(&store, second.id(), first_run.id())
+                .unwrap()
+        );
+        assert!(
+            AutomationRetryScheduleRepository::list_due(&store, first.id(), 1_000, 10)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
