@@ -1044,9 +1044,8 @@ mod tests {
     use super::SqliteStore;
     use roktan_application::{
         AutomationCheckpointRepository, AutomationFailureMetadata, AutomationRepository,
-        AutomationRun,
-        AutomationRunRepository, AutomationRunStatus, CreateWorkspace, EventJournal, IngestEvent,
-        WorkspaceRepository,
+        AutomationRun, AutomationRunRepository, AutomationRunStatus, CreateWorkspace, EventJournal,
+        IngestEvent, WorkspaceRepository,
     };
     use roktan_core::Id;
     use roktan_domain::{AutomationAction, AutomationRule, Workspace};
