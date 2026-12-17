@@ -839,7 +839,10 @@ mod tests {
         let executions = Arc::new(AtomicUsize::new(0));
         let runtime = IntegrationRuntime::new();
         runtime
-            .register(Box::new(SuccessfulObsAdapter::new(Arc::clone(&executions), false)))
+            .register(Box::new(SuccessfulObsAdapter::new(
+                Arc::clone(&executions),
+                false,
+            )))
             .unwrap();
         runtime.start(OBS_INTEGRATION_ID, workspace.id()).unwrap();
 
@@ -955,13 +958,9 @@ mod tests {
         assert_eq!(attempts[1].failure_code(), Some("connection.timeout"));
         assert_eq!(attempts[1].retryable(), Some(true));
 
-        let schedules = AutomationRetryScheduleRepository::list_due(
-            &store,
-            workspace.id(),
-            i64::MAX,
-            10,
-        )
-        .unwrap();
+        let schedules =
+            AutomationRetryScheduleRepository::list_due(&store, workspace.id(), i64::MAX, 10)
+                .unwrap();
         assert_eq!(schedules.len(), 1);
         assert_eq!(schedules[0].run_id(), run.id());
         assert_eq!(schedules[0].next_attempt_number(), 3);
