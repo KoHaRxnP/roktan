@@ -524,10 +524,7 @@ fn process_due_automation_retries(
 /// Checks whether the desired external state is already present. This is
 /// intentionally best-effort: if OBS cannot be queried, the caller falls back
 /// to executing the idempotent state-setting action and records its real result.
-fn automation_action_is_satisfied(
-    runtime: &IntegrationRuntime,
-    action: &AutomationAction,
-) -> bool {
+fn automation_action_is_satisfied(runtime: &IntegrationRuntime, action: &AutomationAction) -> bool {
     match action {
         AutomationAction::SwitchObsScene { scene_name } => {
             let Ok(capability) = Capability::new("scene.list.read") else {
