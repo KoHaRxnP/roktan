@@ -1016,14 +1016,9 @@ mod tests {
             assert!(AutomationRunRepository::claim(&store, &run).unwrap());
 
             let failed_at = now_unix_ms().unwrap();
-            let schedule = AutomationRetrySchedule::new(
-                run.id(),
-                workspace.id(),
-                failed_at,
-                2,
-                failed_at,
-            )
-            .unwrap();
+            let schedule =
+                AutomationRetrySchedule::new(run.id(), workspace.id(), failed_at, 2, failed_at)
+                    .unwrap();
             AutomationRunRepository::finish_with_failure_and_schedule(
                 &store,
                 workspace.id(),
@@ -1078,6 +1073,128 @@ mod tests {
         assert_eq!(attempts.len(), 2);
         assert_eq!(attempts[1].attempt_number(), 2);
         assert_eq!(attempts[1].status(), AutomationRunStatus::Succeeded);
+        assert!(AutomationRetryScheduleRepository::list_due(
+            &reopened_store,
+            workspace.id(),
+            i64::MAX,
+            10,
+        )
+        .unwrap()
+        .is_empty());
+
+        drop(reopened_store);
+        std::fs::remove_file(database_path).unwrap();
+    }
+
+    #[test]
+    fn concurrent_workers_claim_a_scheduled_retry_only_once() {
+        let database_path = std::env::temp_dir().join(format!(
+            "roktan-retry-concurrency-{}.sqlite",
+            Id::new()
+        ));
+        let workspace = Workspace::new(Id::new(), "Studio", 1).unwrap();
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Concurrent snapshot".into(),
+        };
+        let rule = AutomationRule::new(
+            Id::new(),
+            workspace.id(),
+            "Switch scene",
+            "stream.started",
+            action.clone(),
+            true,
+            2,
+        )
+        .unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            3,
+            "test",
+            json!({}),
+        )
+        .unwrap();
+        let run = AutomationRun::started(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            now_unix_ms().unwrap().saturating_sub(20),
+        )
+        .with_action_snapshot(Some(action));
+
+        {
+            let store = SqliteStore::open(&database_path).unwrap();
+            WorkspaceRepository::insert(&store, &workspace).unwrap();
+            AutomationRepository::insert(&store, &rule).unwrap();
+            EventJournal::append(&store, &event).unwrap();
+            assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+            let failed_at = now_unix_ms().unwrap();
+            let schedule = AutomationRetrySchedule::new(
+                run.id(),
+                workspace.id(),
+                failed_at,
+                2,
+                failed_at,
+            )
+            .unwrap();
+            AutomationRunRepository::finish_with_failure_and_schedule(
+                &store,
+                workspace.id(),
+                rule.id(),
+                event.id(),
+                failed_at,
+                "temporary failure before concurrent claim",
+                AutomationFailureMetadata {
+                    failure_code: Some("connection.timeout"),
+                    retryable: Some(true),
+                },
+                Some(&schedule),
+            )
+            .unwrap();
+        }
+
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let workers = (0..2)
+            .map(|_| {
+                let path = database_path.clone();
+                let barrier = Arc::clone(&barrier);
+                let workspace_id = workspace.id();
+                let run_id = run.id();
+                thread::spawn(move || {
+                    let store = SqliteStore::open(path).unwrap();
+                    barrier.wait();
+                    AutomationRunRepository::start_scheduled_retry(
+                        &store,
+                        workspace_id,
+                        run_id,
+                        Id::new(),
+                        2,
+                        i64::MAX,
+                    )
+                    .unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        let results = workers
+            .into_iter()
+            .map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>();
+
+        assert_eq!(results.iter().filter(|result| result.is_some()).count(), 1);
+        assert_eq!(results.iter().filter(|result| result.is_none()).count(), 1);
+
+        let reopened_store = SqliteStore::open(&database_path).unwrap();
+        let attempts =
+            AutomationRunRepository::list_attempts(&reopened_store, workspace.id(), run.id())
+                .unwrap();
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[1].attempt_number(), 2);
+        assert_eq!(attempts[1].status(), AutomationRunStatus::Running);
         assert!(AutomationRetryScheduleRepository::list_due(
             &reopened_store,
             workspace.id(),

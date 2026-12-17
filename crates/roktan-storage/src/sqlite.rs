@@ -9,7 +9,7 @@ use roktan_application::{
 use roktan_core::Id;
 use roktan_domain::{AutomationAction, AutomationRule, Workspace};
 use roktan_events::EventEnvelope;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -1315,8 +1315,12 @@ impl AutomationRunRepository for SqliteStore {
             .connection
             .lock()
             .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
+        // Acquire the SQLite write reservation before reading the schedule. With
+        // deferred transactions, two workers can both read the same due row and
+        // then race while upgrading to a writer. IMMEDIATE serializes claimers so
+        // the second worker observes the committed deletion and returns None.
         let transaction = connection
-            .transaction()
+            .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
 
         let schedule = transaction
