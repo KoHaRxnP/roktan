@@ -487,7 +487,12 @@ fn process_due_automation_retries(
                     .map_err(|_| "automation attempt count overflowed".to_owned())?;
                 let retry_safety = automation_action_retry_safety(runtime, &action);
                 let next_schedule = policy
-                    .next_retry_at_with_safety(retry_safety, retryable, completed_attempts, finished_at)
+                    .next_retry_at_with_safety(
+                        retry_safety,
+                        retryable,
+                        completed_attempts,
+                        finished_at,
+                    )
                     .map_err(|error| error.to_string())?
                     .map(|due_at| {
                         let next_attempt_number = completed_attempts
@@ -526,12 +531,19 @@ fn process_due_automation_retries(
 
 /// Resolve retry safety from the registered integration action contract.
 /// Missing discovery data is treated as manual-only (fail closed).
-fn automation_action_retry_safety(runtime: &IntegrationRuntime, action: &AutomationAction) -> RetrySafety {
+fn automation_action_retry_safety(
+    runtime: &IntegrationRuntime,
+    action: &AutomationAction,
+) -> RetrySafety {
     let action_id = match action {
         AutomationAction::SwitchObsScene { .. } => "obs.scene_switch",
     };
-    let Ok(actions) = runtime.actions(OBS_INTEGRATION_ID) else { return RetrySafety::ManualOnly; };
-    let Some(descriptor) = actions.into_iter().find(|item| item.id() == action_id) else { return RetrySafety::ManualOnly; };
+    let Ok(actions) = runtime.actions(OBS_INTEGRATION_ID) else {
+        return RetrySafety::ManualOnly;
+    };
+    let Some(descriptor) = actions.into_iter().find(|item| item.id() == action_id) else {
+        return RetrySafety::ManualOnly;
+    };
     match descriptor.retry_safety() {
         IntegrationActionRetrySafety::Idempotent => RetrySafety::Idempotent,
         IntegrationActionRetrySafety::AtMostOnce => RetrySafety::AtMostOnce,
@@ -641,7 +653,12 @@ fn execute_automations_for_event(
                     .map_err(|policy_error| policy_error.to_string())?;
                 let retry_safety = automation_action_retry_safety(runtime, rule.action());
                 let next_schedule = policy
-                    .next_retry_at_with_safety(retry_safety, retryable, completed_attempts, failed_at)
+                    .next_retry_at_with_safety(
+                        retry_safety,
+                        retryable,
+                        completed_attempts,
+                        failed_at,
+                    )
                     .map_err(|policy_error| policy_error.to_string())?
                     .map(|due_at| {
                         let next_attempt_number = completed_attempts

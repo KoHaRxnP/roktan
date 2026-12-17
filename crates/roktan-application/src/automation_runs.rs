@@ -314,7 +314,12 @@ impl AutomationRetryPolicy {
         completed_attempts: u32,
         failed_at_unix_ms: i64,
     ) -> Result<Option<i64>, AutomationRetryPolicyError> {
-        self.next_retry_at_with_safety(action.retry_safety(), integration_retryable, completed_attempts, failed_at_unix_ms)
+        self.next_retry_at_with_safety(
+            action.retry_safety(),
+            integration_retryable,
+            completed_attempts,
+            failed_at_unix_ms,
+        )
     }
 
     /// Returns the next due timestamp using the discovered integration action contract.
