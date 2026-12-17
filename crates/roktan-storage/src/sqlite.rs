@@ -1188,6 +1188,98 @@ impl AutomationRunRepository for SqliteStore {
             .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         Ok(Some(action))
     }
+
+    fn start_scheduled_retry(
+        &self,
+        workspace_id: Id,
+        run_id: Id,
+        attempt_id: Id,
+        expected_attempt_number: u32,
+        now_unix_ms: i64,
+    ) -> Result<Option<AutomationAction>, AutomationRunRepositoryError> {
+        if now_unix_ms < 0 || expected_attempt_number < 2 {
+            return Err(AutomationRunRepositoryError::new("invalid scheduled retry claim"));
+        }
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
+        let transaction = connection
+            .transaction()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+
+        let schedule = transaction
+            .query_row(
+                "SELECT next_attempt_number
+                 FROM automation_retry_schedules
+                 WHERE workspace_id = ?1 AND run_id = ?2 AND due_at_unix_ms <= ?3",
+                params![workspace_id.to_string(), run_id.to_string(), now_unix_ms],
+                |row| row.get::<_, u32>(0),
+            )
+            .optional()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if schedule != Some(expected_attempt_number) {
+            transaction.commit().map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            return Ok(None);
+        }
+
+        let row = transaction
+            .query_row(
+                "SELECT runs.status, actions.action_json
+                 FROM automation_runs AS runs
+                 LEFT JOIN automation_run_actions AS actions ON actions.run_id = runs.id
+                 WHERE runs.workspace_id = ?1 AND runs.id = ?2",
+                params![workspace_id.to_string(), run_id.to_string()],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let Some((status, action_json)) = row else {
+            transaction.commit().map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+            return Ok(None);
+        };
+        if status != "failed" {
+            return Err(AutomationRunRepositoryError::new("scheduled retry requires a failed run"));
+        }
+        let action_json = action_json.ok_or_else(|| AutomationRunRepositoryError::new(
+            "automation action snapshot is unavailable; scheduled retry cannot run",
+        ))?;
+        let action: AutomationAction = serde_json::from_str(&action_json)
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if action.retry_safety() != roktan_domain::RetrySafety::Idempotent {
+            return Err(AutomationRunRepositoryError::new("automation action is not eligible for automatic retry"));
+        }
+
+        transaction.execute(
+            "INSERT INTO automation_run_attempts
+             (id, run_id, workspace_id, attempt_number, status,
+              started_at_unix_ms, finished_at_unix_ms, error)
+             VALUES (?1, ?2, ?3, ?4, 'running', ?5, NULL, NULL)",
+            params![attempt_id.to_string(), run_id.to_string(), workspace_id.to_string(),
+                    expected_attempt_number, now_unix_ms],
+        ).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+
+        let changed = transaction.execute(
+            "UPDATE automation_runs
+             SET status = 'running', started_at_unix_ms = ?1,
+                 finished_at_unix_ms = NULL, error = NULL
+             WHERE workspace_id = ?2 AND id = ?3 AND status = 'failed'",
+            params![now_unix_ms, workspace_id.to_string(), run_id.to_string()],
+        ).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if changed != 1 {
+            return Err(AutomationRunRepositoryError::new("automation run changed while scheduled retry was claimed"));
+        }
+        let removed = transaction.execute(
+            "DELETE FROM automation_retry_schedules
+             WHERE workspace_id = ?1 AND run_id = ?2 AND next_attempt_number = ?3",
+            params![workspace_id.to_string(), run_id.to_string(), expected_attempt_number],
+        ).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if removed != 1 {
+            return Err(AutomationRunRepositoryError::new("retry schedule changed while it was being claimed"));
+        }
+        transaction.commit().map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        Ok(Some(action))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

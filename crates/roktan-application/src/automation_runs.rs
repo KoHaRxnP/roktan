@@ -413,6 +413,17 @@ pub trait AutomationRunRepository: Send + Sync {
         attempt_id: Id,
         started_at_unix_ms: i64,
     ) -> Result<Option<AutomationAction>, AutomationRunRepositoryError>;
+
+    /// Atomically consumes a due retry schedule and creates its next attempt.
+    /// A missing, early, stale, or mismatched schedule is a no-op.
+    fn start_scheduled_retry(
+        &self,
+        workspace_id: Id,
+        run_id: Id,
+        attempt_id: Id,
+        expected_attempt_number: u32,
+        now_unix_ms: i64,
+    ) -> Result<Option<AutomationAction>, AutomationRunRepositoryError>;
 }
 
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
