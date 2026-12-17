@@ -806,7 +806,9 @@ impl AutomationRunRepository for SqliteStore {
                  )",
                 params![
                     metadata.failure_code,
-                    metadata.retryable.map(|value| if value { 1_i64 } else { 0_i64 }),
+                    metadata
+                        .retryable
+                        .map(|value| if value { 1_i64 } else { 0_i64 }),
                     workspace_id.to_string(),
                     rule_id.to_string(),
                     event_id.to_string()
