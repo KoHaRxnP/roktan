@@ -272,7 +272,6 @@ impl AutomationRunAttempt {
     }
 }
 
-
 /// Bounded exponential retry policy for failed automation attempts.
 ///
 /// A retry requires an explicit retryable integration failure and an idempotent

@@ -65,11 +65,7 @@ pub trait AutomationRetryScheduleRepository: Send + Sync {
         now_unix_ms: i64,
         limit: usize,
     ) -> Result<Vec<AutomationRetrySchedule>, AutomationRetryScheduleError>;
-    fn remove(
-        &self,
-        workspace_id: Id,
-        run_id: Id,
-    ) -> Result<bool, AutomationRetryScheduleError>;
+    fn remove(&self, workspace_id: Id, run_id: Id) -> Result<bool, AutomationRetryScheduleError>;
 }
 
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
