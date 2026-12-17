@@ -741,16 +741,21 @@ mod tests {
         state: IntegrationState,
         executions: Arc<AtomicUsize>,
         fail_retryably: bool,
+        current_scene: String,
     }
 
     impl SuccessfulObsAdapter {
         fn new(executions: Arc<AtomicUsize>, fail_retryably: bool) -> Self {
             Self {
                 descriptor: IntegrationDescriptor::new("obs.core", "Test OBS", 1).unwrap(),
-                capabilities: vec![Capability::new("scene.switch").unwrap()],
+                capabilities: vec![
+                    Capability::new("scene.switch").unwrap(),
+                    Capability::new("scene.list.read").unwrap(),
+                ],
                 state: IntegrationState::Stopped,
                 executions,
                 fail_retryably,
+                current_scene: "Other scene".into(),
             }
         }
     }
@@ -782,6 +787,12 @@ mod tests {
             &mut self,
             command: IntegrationCommand,
         ) -> Result<roktan_integration::IntegrationResponse, IntegrationError> {
+            if command.capability().as_str() == "scene.list.read" {
+                return Ok(IntegrationResponse::new(
+                    command.request_id(),
+                    json!({ "current_program_scene_name": self.current_scene }),
+                ));
+            }
             self.executions.fetch_add(1, Ordering::SeqCst);
             if self.fail_retryably {
                 return Err(IntegrationError::new(
@@ -898,6 +909,96 @@ mod tests {
         )
         .unwrap()
         .is_empty());
+    }
+
+    #[test]
+    fn due_retry_reconciles_already_active_obs_scene_without_repeating_action() {
+        let store = SqliteStore::in_memory().unwrap();
+        let workspace = Workspace::new(Id::new(), "Studio", 1).unwrap();
+        WorkspaceRepository::insert(&store, &workspace).unwrap();
+
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Already active".into(),
+        };
+        let rule = AutomationRule::new(
+            Id::new(),
+            workspace.id(),
+            "Switch scene",
+            "stream.started",
+            action.clone(),
+            true,
+            2,
+        )
+        .unwrap();
+        AutomationRepository::insert(&store, &rule).unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            3,
+            "test",
+            json!({}),
+        )
+        .unwrap();
+        EventJournal::append(&store, &event).unwrap();
+        let run = AutomationRun::started(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            now_unix_ms().unwrap().saturating_sub(10),
+        )
+        .with_action_snapshot(Some(action));
+        assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+        let failed_at = now_unix_ms().unwrap();
+        let schedule =
+            AutomationRetrySchedule::new(run.id(), workspace.id(), failed_at, 2, failed_at)
+                .unwrap();
+        AutomationRunRepository::finish_with_failure_and_schedule(
+            &store,
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            failed_at,
+            "OBS response was lost after the scene changed",
+            AutomationFailureMetadata {
+                failure_code: Some("obs.request_timeout"),
+                retryable: Some(true),
+            },
+            Some(&schedule),
+        )
+        .unwrap();
+
+        let executions = Arc::new(AtomicUsize::new(0));
+        let mut adapter = SuccessfulObsAdapter::new(Arc::clone(&executions), false);
+        adapter.current_scene = "Already active".into();
+        let runtime = IntegrationRuntime::new();
+        runtime.register(Box::new(adapter)).unwrap();
+        runtime.start(workspace.id()).unwrap();
+
+        assert!(process_due_automation_retries(&store, &runtime, workspace.id())
+            .unwrap()
+            .is_empty());
+        assert_eq!(executions.load(Ordering::SeqCst), 0);
+        let persisted = AutomationRunRepository::list(&store, workspace.id(), 10).unwrap();
+        assert_eq!(persisted[0].status(), AutomationRunStatus::Succeeded);
+        let attempts =
+            AutomationRunRepository::list_attempts(&store, workspace.id(), run.id()).unwrap();
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[1].status(), AutomationRunStatus::Succeeded);
+        assert!(AutomationRetryScheduleRepository::list_due(
+            &store,
+            workspace.id(),
+            i64::MAX,
+            10,
+        )
+        .unwrap()
+        .is_empty());
+
+        runtime.stop().unwrap();
     }
 
     #[test]
