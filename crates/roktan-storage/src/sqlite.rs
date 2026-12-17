@@ -2,8 +2,7 @@ use roktan_application::{
     AutomationCheckpointError, AutomationCheckpointRepository, AutomationFailureMetadata,
     AutomationRepository, AutomationRepositoryError, AutomationRun, AutomationRunAttempt,
     AutomationRunRepository, AutomationRunRepositoryError, AutomationRunStatus, EventJournal,
-    EventJournalEntry,
-    WorkspaceRepository, WorkspaceRepositoryError,
+    EventJournalEntry, WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;
 use roktan_domain::{AutomationAction, AutomationRule, Workspace};
