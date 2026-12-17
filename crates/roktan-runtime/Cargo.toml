@@ -11,6 +11,5 @@ roktan-integration = { path = "../roktan-integration" }
 roktan-application = { path = "../roktan-application" }
 roktan-events = { path = "../roktan-events" }
 thiserror.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+jsonschema.workspace = true

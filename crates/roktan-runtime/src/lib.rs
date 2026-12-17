@@ -184,6 +184,21 @@ impl IntegrationRuntime {
             });
         }
 
+        let validator = jsonschema::validator_for(action.input_schema()).map_err(|error| {
+            RuntimeError::InvalidActionSchema {
+                integration_id: integration_id.into(),
+                action_id: action_id.into(),
+                message: error.to_string(),
+            }
+        })?;
+        if let Err(error) = validator.validate(&input) {
+            return Err(RuntimeError::InvalidActionInput {
+                integration_id: integration_id.into(),
+                action_id: action_id.into(),
+                message: error.to_string(),
+            });
+        }
+
         self.execute(
             integration_id,
             IntegrationCommand::new(request_id, action.capability().clone(), input),
@@ -386,6 +401,18 @@ pub enum RuntimeError {
         action_id: String,
         capability: String,
     },
+    #[error("action {action_id} on {integration_id} has an invalid JSON Schema: {message}")]
+    InvalidActionSchema {
+        integration_id: String,
+        action_id: String,
+        message: String,
+    },
+    #[error("input for action {action_id} on {integration_id} is invalid: {message}")]
+    InvalidActionInput {
+        integration_id: String,
+        action_id: String,
+        message: String,
+    },
     #[error("integration event limit must be between 1 and 1000")]
     InvalidEventLimit,
     #[error("integration adapter panicked: {0}")]
@@ -450,7 +477,12 @@ mod tests {
                 "Echo",
                 1,
                 Capability::new("scene.list.read").unwrap(),
-                json!({"type": "object"}),
+                json!({
+                    "type": "object",
+                    "properties": {"message": {"type": "string"}},
+                    "required": ["message"],
+                    "additionalProperties": false
+                }),
                 roktan_integration::IntegrationActionRetrySafety::Idempotent,
             )
             .unwrap()]
@@ -562,6 +594,54 @@ mod tests {
                 available: 1,
                 ..
             })
+        ));
+    }
+
+    #[test]
+    fn action_dispatch_rejects_missing_required_input() {
+        let runtime = IntegrationRuntime::new();
+        runtime.register(Box::new(FakeAdapter::new())).unwrap();
+        runtime.start("test.fake", Id::new()).unwrap();
+
+        assert!(matches!(
+            runtime.execute_action("test.fake", "test.echo", 1, Id::new(), json!({})),
+            Err(RuntimeError::InvalidActionInput { .. })
+        ));
+    }
+
+    #[test]
+    fn action_dispatch_rejects_wrong_input_type() {
+        let runtime = IntegrationRuntime::new();
+        runtime.register(Box::new(FakeAdapter::new())).unwrap();
+        runtime.start("test.fake", Id::new()).unwrap();
+
+        assert!(matches!(
+            runtime.execute_action(
+                "test.fake",
+                "test.echo",
+                1,
+                Id::new(),
+                json!({"message": 42})
+            ),
+            Err(RuntimeError::InvalidActionInput { .. })
+        ));
+    }
+
+    #[test]
+    fn action_dispatch_rejects_additional_input_properties() {
+        let runtime = IntegrationRuntime::new();
+        runtime.register(Box::new(FakeAdapter::new())).unwrap();
+        runtime.start("test.fake", Id::new()).unwrap();
+
+        assert!(matches!(
+            runtime.execute_action(
+                "test.fake",
+                "test.echo",
+                1,
+                Id::new(),
+                json!({"message": "hello", "unexpected": true})
+            ),
+            Err(RuntimeError::InvalidActionInput { .. })
         ));
     }
 

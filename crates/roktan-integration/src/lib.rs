@@ -159,7 +159,6 @@ impl IntegrationResponse {
     }
 }
 
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IntegrationActionRetrySafety {
@@ -198,7 +197,7 @@ impl IntegrationActionDescriptor {
         if version == 0 {
             return Err(IntegrationContractError::InvalidActionVersion);
         }
-        if !input_schema.is_object() {
+        if !input_schema.is_object() || jsonschema::validator_for(&input_schema).is_err() {
             return Err(IntegrationContractError::InvalidInputSchema);
         }
         Ok(Self {
@@ -423,28 +422,60 @@ mod tests {
 
         assert_eq!(
             IntegrationActionDescriptor::new(
-                "invalid", "Action", 1, capability.clone(), schema.clone(), safety
+                "invalid",
+                "Action",
+                1,
+                capability.clone(),
+                schema.clone(),
+                safety
             )
             .unwrap_err(),
             IntegrationContractError::InvalidActionId
         );
         assert_eq!(
             IntegrationActionDescriptor::new(
-                "obs.scene_switch", "", 1, capability.clone(), schema.clone(), safety
+                "obs.scene_switch",
+                "",
+                1,
+                capability.clone(),
+                schema.clone(),
+                safety
             )
             .unwrap_err(),
             IntegrationContractError::InvalidActionDisplayName
         );
         assert_eq!(
             IntegrationActionDescriptor::new(
-                "obs.scene_switch", "Action", 0, capability.clone(), schema.clone(), safety
+                "obs.scene_switch",
+                "Action",
+                0,
+                capability.clone(),
+                schema.clone(),
+                safety
             )
             .unwrap_err(),
             IntegrationContractError::InvalidActionVersion
         );
         assert_eq!(
             IntegrationActionDescriptor::new(
-                "obs.scene_switch", "Action", 1, capability, json!([]), safety
+                "obs.scene_switch",
+                "Action",
+                1,
+                capability,
+                json!([]),
+                safety
+            )
+            .unwrap_err(),
+            IntegrationContractError::InvalidInputSchema
+        );
+        assert_eq!(
+            IntegrationActionDescriptor::new(
+                "obs.scene_switch",
+                "Action",
+                1,
+                Capability::new("scene.switch").unwrap(),
+                json!({"type": "not-a-json-schema-type"}),
+                safety
             )
             .unwrap_err(),
             IntegrationContractError::InvalidInputSchema
