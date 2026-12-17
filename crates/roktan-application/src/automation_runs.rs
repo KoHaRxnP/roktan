@@ -397,6 +397,8 @@ pub trait AutomationRunRepository: Send + Sync {
         )
     }
     /// Atomically records a failed attempt and, when eligible, its next retry schedule.
+    // Keep the atomic failure/schedule operation explicit; its parameters map directly to persisted fields.
+    #[allow(clippy::too_many_arguments)]
     fn finish_with_failure_and_schedule(
         &self,
         workspace_id: Id,
