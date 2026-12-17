@@ -1245,8 +1245,10 @@ mod tests {
             event.id(),
             60,
             "OBS connection timed out",
-            Some("connection.timeout"),
-            Some(true),
+            AutomationFailureMetadata {
+                failure_code: Some("connection.timeout"),
+                retryable: Some(true),
+            },
         )
         .unwrap();
 
