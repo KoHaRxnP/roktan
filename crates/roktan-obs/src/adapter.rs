@@ -486,10 +486,7 @@ impl IntegrationAdapter for ObsAdapter {
         Ok(IntegrationResponse::new(command.request_id(), output))
     }
 
-    fn reconcile(
-        &mut self,
-        command: IntegrationCommand,
-    ) -> Result<Option<bool>, IntegrationError> {
+    fn reconcile(&mut self, command: IntegrationCommand) -> Result<Option<bool>, IntegrationError> {
         if command.capability().as_str() != "scene.list.read" {
             return Ok(None);
         }

@@ -173,10 +173,7 @@ pub trait IntegrationAdapter: Send + Sync {
 
     /// Inspects whether the desired state described by a read-capability command
     /// is already satisfied. None means unsupported; Some(false) means not satisfied.
-    fn reconcile(
-        &mut self,
-        command: IntegrationCommand,
-    ) -> Result<Option<bool>, IntegrationError> {
+    fn reconcile(&mut self, command: IntegrationCommand) -> Result<Option<bool>, IntegrationError> {
         let _ = command;
         Ok(None)
     }

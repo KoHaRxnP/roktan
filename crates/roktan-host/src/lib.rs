@@ -535,7 +535,10 @@ fn automation_action_is_satisfied(runtime: &IntegrationRuntime, action: &Automat
                 capability,
                 json!({ "desired_program_scene_name": scene_name }),
             );
-            matches!(runtime.reconcile(OBS_INTEGRATION_ID, command), Ok(Some(true)))
+            matches!(
+                runtime.reconcile(OBS_INTEGRATION_ID, command),
+                Ok(Some(true))
+            )
         }
     }
 }
@@ -803,11 +806,14 @@ mod tests {
                 .input()
                 .get("desired_program_scene_name")
                 .and_then(Value::as_str)
-                .ok_or_else(|| IntegrationError::new(
-                    "test.invalid_reconciliation_target",
-                    "Missing desired scene",
-                    false,
-                ).unwrap())?;
+                .ok_or_else(|| {
+                    IntegrationError::new(
+                        "test.invalid_reconciliation_target",
+                        "Missing desired scene",
+                        false,
+                    )
+                    .unwrap()
+                })?;
             Ok(Some(self.current_scene == desired_scene))
         }
     }
