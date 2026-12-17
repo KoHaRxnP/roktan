@@ -1243,12 +1243,20 @@ mod tests {
         .unwrap();
         AutomationRepository::insert(&store, &first_rule).unwrap();
         AutomationRepository::insert(&store, &second_rule).unwrap();
+        let first_event = EventEnvelope::new(
+            Id::new(), first.id(), "stream.started", 1, 26, "obs", json!({}),
+        ).unwrap();
+        let second_event = EventEnvelope::new(
+            Id::new(), second.id(), "stream.started", 1, 26, "obs", json!({}),
+        ).unwrap();
+        EventJournal::append(&store, &first_event).unwrap();
+        EventJournal::append(&store, &second_event).unwrap();
 
         let first_run = AutomationRun::started(
             Id::new(),
             first.id(),
             first_rule.id(),
-            Id::new(),
+            first_event.id(),
             "First rule",
             "stream.started",
             30,
@@ -1258,7 +1266,7 @@ mod tests {
             Id::new(),
             second.id(),
             second_rule.id(),
-            Id::new(),
+            second_event.id(),
             "Second rule",
             "stream.started",
             30,
