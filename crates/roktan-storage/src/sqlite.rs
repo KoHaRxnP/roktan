@@ -1201,13 +1201,62 @@ mod tests {
     use super::SqliteStore;
     use roktan_application::{
         AutomationCheckpointRepository, AutomationFailureMetadata, AutomationRepository,
-        AutomationRun, AutomationRunRepository, AutomationRunStatus, CreateWorkspace, EventJournal,
-        IngestEvent, WorkspaceRepository,
+        AutomationRetrySchedule, AutomationRetryScheduleRepository, AutomationRun,
+        AutomationRunRepository, AutomationRunStatus, CreateWorkspace, EventJournal, IngestEvent,
+        WorkspaceRepository,
     };
     use roktan_core::Id;
     use roktan_domain::{AutomationAction, AutomationRule, Workspace};
     use roktan_events::EventEnvelope;
     use serde_json::json;
+
+    #[test]
+    fn retry_schedules_are_ordered_due_and_isolated_by_workspace() {
+        let store = SqliteStore::in_memory().unwrap();
+        let first = Workspace::new(Id::new(), "First", 10).unwrap();
+        let second = Workspace::new(Id::new(), "Second", 20).unwrap();
+        WorkspaceRepository::insert(&store, &first).unwrap();
+        WorkspaceRepository::insert(&store, &second).unwrap();
+
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Live".into(),
+        };
+        let first_run = AutomationRun::started(
+            Id::new(), first.id(), Id::new(), Id::new(), "First rule", "stream.started", 30,
+        )
+        .with_action_snapshot(Some(action.clone()));
+        let second_run = AutomationRun::started(
+            Id::new(), second.id(), Id::new(), Id::new(), "Second rule", "stream.started", 30,
+        )
+        .with_action_snapshot(Some(action));
+
+        assert!(AutomationRunRepository::claim(&store, &first_run).unwrap());
+        assert!(AutomationRunRepository::claim(&store, &second_run).unwrap());
+
+        let later = AutomationRetrySchedule::new(first_run.id(), first.id(), 500, 3, 100).unwrap();
+        let earlier = AutomationRetrySchedule::new(first_run.id(), first.id(), 300, 2, 90).unwrap();
+        let other_workspace =
+            AutomationRetrySchedule::new(second_run.id(), second.id(), 400, 2, 95).unwrap();
+
+        AutomationRetryScheduleRepository::schedule(&store, &later).unwrap();
+        AutomationRetryScheduleRepository::schedule(&store, &earlier).unwrap();
+        AutomationRetryScheduleRepository::schedule(&store, &other_workspace).unwrap();
+
+        let due = AutomationRetryScheduleRepository::list_due(&store, first.id(), 400, 10)
+            .unwrap();
+        assert_eq!(due, vec![earlier]);
+        assert!(AutomationRetryScheduleRepository::list_due(&store, second.id(), 400, 10)
+            .unwrap()
+            .is_empty());
+
+        assert!(AutomationRetryScheduleRepository::remove(&store, first.id(), first_run.id())
+            .unwrap());
+        assert!(!AutomationRetryScheduleRepository::remove(&store, second.id(), first_run.id())
+            .unwrap());
+        assert!(AutomationRetryScheduleRepository::list_due(&store, first.id(), 1_000, 10)
+            .unwrap()
+            .is_empty());
+    }
 
     #[test]
     fn persists_and_lists_automation_rules_with_workspace_isolation() {
