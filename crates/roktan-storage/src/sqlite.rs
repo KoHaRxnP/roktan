@@ -11,7 +11,7 @@ use roktan_domain::{AutomationAction, AutomationRule, Workspace};
 use roktan_events::EventEnvelope;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::path::Path;
-use std::sync::Mutex;
+use std::{sync::Mutex, time::Duration};
 
 const INITIAL_SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS workspaces (
@@ -151,6 +151,9 @@ impl SqliteStore {
     }
 
     fn from_connection(connection: Connection) -> Result<Self, SqliteStoreError> {
+        // Let concurrent worker connections wait briefly for an active writer
+        // instead of failing immediately with SQLITE_BUSY.
+        connection.busy_timeout(Duration::from_secs(5))?;
         connection.execute_batch("PRAGMA foreign_keys = ON;")?;
         connection.execute_batch(INITIAL_SCHEMA)?;
         let attempt_columns = {
