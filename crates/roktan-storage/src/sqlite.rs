@@ -1221,10 +1221,33 @@ mod tests {
         let action = AutomationAction::SwitchObsScene {
             scene_name: "Live".into(),
         };
+        let first_rule = AutomationRule::new(
+            Id::new(),
+            first.id(),
+            "First rule",
+            "stream.started",
+            action.clone(),
+            true,
+            25,
+        )
+        .unwrap();
+        let second_rule = AutomationRule::new(
+            Id::new(),
+            second.id(),
+            "Second rule",
+            "stream.started",
+            action.clone(),
+            true,
+            25,
+        )
+        .unwrap();
+        AutomationRepository::insert(&store, &first_rule).unwrap();
+        AutomationRepository::insert(&store, &second_rule).unwrap();
+
         let first_run = AutomationRun::started(
             Id::new(),
             first.id(),
-            Id::new(),
+            first_rule.id(),
             Id::new(),
             "First rule",
             "stream.started",
@@ -1234,7 +1257,7 @@ mod tests {
         let second_run = AutomationRun::started(
             Id::new(),
             second.id(),
-            Id::new(),
+            second_rule.id(),
             Id::new(),
             "Second rule",
             "stream.started",
