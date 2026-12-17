@@ -1244,11 +1244,25 @@ mod tests {
         AutomationRepository::insert(&store, &first_rule).unwrap();
         AutomationRepository::insert(&store, &second_rule).unwrap();
         let first_event = EventEnvelope::new(
-            Id::new(), first.id(), "stream.started", 1, 26, "obs", json!({}),
-        ).unwrap();
+            Id::new(),
+            first.id(),
+            "stream.started",
+            1,
+            26,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
         let second_event = EventEnvelope::new(
-            Id::new(), second.id(), "stream.started", 1, 26, "obs", json!({}),
-        ).unwrap();
+            Id::new(),
+            second.id(),
+            "stream.started",
+            1,
+            26,
+            "obs",
+            json!({}),
+        )
+        .unwrap();
         EventJournal::append(&store, &first_event).unwrap();
         EventJournal::append(&store, &second_event).unwrap();
 
