@@ -969,10 +969,8 @@ mod tests {
 
     #[test]
     fn scheduled_retry_survives_store_reopen_and_executes() {
-        let database_path = std::env::temp_dir().join(format!(
-            "roktan-retry-recovery-{}.sqlite",
-            Id::new()
-        ));
+        let database_path =
+            std::env::temp_dir().join(format!("roktan-retry-recovery-{}.sqlite", Id::new()));
         let workspace = Workspace::new(Id::new(), "Studio", 1).unwrap();
         let action = AutomationAction::SwitchObsScene {
             scene_name: "Recovered snapshot".into(),
@@ -1088,10 +1086,8 @@ mod tests {
 
     #[test]
     fn concurrent_workers_claim_a_scheduled_retry_only_once() {
-        let database_path = std::env::temp_dir().join(format!(
-            "roktan-retry-concurrency-{}.sqlite",
-            Id::new()
-        ));
+        let database_path =
+            std::env::temp_dir().join(format!("roktan-retry-concurrency-{}.sqlite", Id::new()));
         let workspace = Workspace::new(Id::new(), "Studio", 1).unwrap();
         let action = AutomationAction::SwitchObsScene {
             scene_name: "Concurrent snapshot".into(),
@@ -1134,14 +1130,9 @@ mod tests {
             EventJournal::append(&store, &event).unwrap();
             assert!(AutomationRunRepository::claim(&store, &run).unwrap());
             let failed_at = now_unix_ms().unwrap();
-            let schedule = AutomationRetrySchedule::new(
-                run.id(),
-                workspace.id(),
-                failed_at,
-                2,
-                failed_at,
-            )
-            .unwrap();
+            let schedule =
+                AutomationRetrySchedule::new(run.id(), workspace.id(), failed_at, 2, failed_at)
+                    .unwrap();
             AutomationRunRepository::finish_with_failure_and_schedule(
                 &store,
                 workspace.id(),
