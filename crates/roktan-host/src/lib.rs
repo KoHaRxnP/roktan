@@ -350,19 +350,14 @@ impl RoktanHost {
             now_unix_ms().map_err(HostError::WorkerStart)?,
         )?
         .ok_or(HostError::AutomationRunNotFound(run_id))?;
-        let result = match &action {
-            AutomationAction::SwitchObsScene { scene_name } => {
-                let capability = Capability::new("scene.switch")?;
-                let command = IntegrationCommand::new(
-                    Id::new(),
-                    capability,
-                    json!({ "scene_name": scene_name }),
-                );
-                self.runtime
-                    .execute(OBS_INTEGRATION_ID, command)
-                    .map(|_| ())
-                    .map_err(|error| error.to_string())
-            }
+        // A previous attempt may have changed OBS successfully but lost its
+        // response before the run was persisted. Read the authoritative state
+        // before repeating the state-setting action.
+        let result = if automation_action_is_satisfied(self.runtime.as_ref(), &action) {
+            Ok(())
+        } else {
+            execute_automation_action(self.runtime.as_ref(), &action)
+                .map_err(|error| error.to_string())
         };
         match result {
             Ok(()) => AutomationRunRepository::finish(
@@ -457,7 +452,14 @@ fn process_due_automation_retries(
             .into_iter()
             .find(|run| run.id() == schedule.run_id())
             .ok_or_else(|| "automation run disappeared during retry".to_owned())?;
-        match execute_automation_action(runtime, &action) {
+        // A timeout can mean the OBS command took effect even though its
+        // response never reached Roktan. Reconcile against OBS before retrying.
+        let action_result = if automation_action_is_satisfied(runtime, &action) {
+            Ok(())
+        } else {
+            execute_automation_action(runtime, &action)
+        };
+        match action_result {
             Ok(()) => {
                 AutomationRunRepository::finish(
                     store,
@@ -517,6 +519,34 @@ fn process_due_automation_retries(
         }
     }
     Ok(errors)
+}
+
+/// Checks whether the desired external state is already present. This is
+/// intentionally best-effort: if OBS cannot be queried, the caller falls back
+/// to executing the idempotent state-setting action and records its real result.
+fn automation_action_is_satisfied(
+    runtime: &IntegrationRuntime,
+    action: &AutomationAction,
+) -> bool {
+    match action {
+        AutomationAction::SwitchObsScene { scene_name } => {
+            let Ok(capability) = Capability::new("scene.list.read") else {
+                return false;
+            };
+            let command = IntegrationCommand::new(Id::new(), capability, json!({}));
+            runtime
+                .execute(OBS_INTEGRATION_ID, command)
+                .ok()
+                .and_then(|response| {
+                    response
+                        .output()
+                        .get("current_program_scene_name")
+                        .and_then(Value::as_str)
+                        .map(|current_scene| current_scene == scene_name)
+                })
+                .unwrap_or(false)
+        }
+    }
 }
 
 fn execute_automation_action(
