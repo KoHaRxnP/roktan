@@ -1301,10 +1301,9 @@ mod tests {
 
         let due = AutomationRetryScheduleRepository::list_due(&store, first.id(), 400, 10).unwrap();
         assert_eq!(due, vec![earlier]);
-        assert!(
-            AutomationRetryScheduleRepository::list_due(&store, second.id(), 400, 10)
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            AutomationRetryScheduleRepository::list_due(&store, second.id(), 400, 10).unwrap(),
+            vec![other_workspace]
         );
 
         assert!(
