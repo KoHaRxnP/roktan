@@ -14,10 +14,11 @@ use roktan_application::{
     SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;
-use roktan_domain::{AutomationAction, AutomationRule};
+use roktan_domain::{AutomationAction, AutomationRule, RetrySafety};
 use roktan_events::{EventEnvelope, EventRouter, EventRouterError};
 use roktan_integration::{
-    Capability, IntegrationCommand, IntegrationContractError, IntegrationError,
+    Capability, IntegrationActionRetrySafety, IntegrationCommand, IntegrationContractError,
+    IntegrationError,
 };
 use roktan_obs::ObsAdapterConfig;
 use roktan_runtime::{IntegrationRuntime, IntegrationSnapshot, RuntimeError};
@@ -483,8 +484,9 @@ fn process_due_automation_retries(
                         .map_err(|error| error.to_string())?;
                 let completed_attempts = u32::try_from(attempts.len())
                     .map_err(|_| "automation attempt count overflowed".to_owned())?;
+                let retry_safety = automation_action_retry_safety(runtime, &action);
                 let next_schedule = policy
-                    .next_retry_at(&action, retryable, completed_attempts, finished_at)
+                    .next_retry_at_with_safety(retry_safety, retryable, completed_attempts, finished_at)
                     .map_err(|error| error.to_string())?
                     .map(|due_at| {
                         let next_attempt_number = completed_attempts
@@ -519,6 +521,21 @@ fn process_due_automation_retries(
         }
     }
     Ok(errors)
+}
+
+/// Resolve retry safety from the registered integration action contract.
+/// Missing discovery data is treated as manual-only (fail closed).
+fn automation_action_retry_safety(runtime: &IntegrationRuntime, action: &AutomationAction) -> RetrySafety {
+    let action_id = match action {
+        AutomationAction::SwitchObsScene { .. } => "obs.scene_switch",
+    };
+    let Ok(actions) = runtime.actions(OBS_INTEGRATION_ID) else { return RetrySafety::ManualOnly; };
+    let Some(descriptor) = actions.into_iter().find(|item| item.id() == action_id) else { return RetrySafety::ManualOnly; };
+    match descriptor.retry_safety() {
+        IntegrationActionRetrySafety::Idempotent => RetrySafety::Idempotent,
+        IntegrationActionRetrySafety::AtMostOnce => RetrySafety::AtMostOnce,
+        IntegrationActionRetrySafety::ManualOnly => RetrySafety::ManualOnly,
+    }
 }
 
 /// Checks whether the desired external state is already present. This is
@@ -621,8 +638,9 @@ fn execute_automations_for_event(
                     .map_err(|_| "automation attempt count overflowed".to_owned())?;
                 let policy = AutomationRetryPolicy::new(4, 1_000, 60_000)
                     .map_err(|policy_error| policy_error.to_string())?;
+                let retry_safety = automation_action_retry_safety(runtime, rule.action());
                 let next_schedule = policy
-                    .next_retry_at(rule.action(), retryable, completed_attempts, failed_at)
+                    .next_retry_at_with_safety(retry_safety, retryable, completed_attempts, failed_at)
                     .map_err(|policy_error| policy_error.to_string())?
                     .map(|due_at| {
                         let next_attempt_number = completed_attempts

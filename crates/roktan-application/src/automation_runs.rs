@@ -306,10 +306,21 @@ impl AutomationRetryPolicy {
         self.max_attempts
     }
 
-    /// Returns the next due timestamp, or None when retry is unsafe or exhausted.
+    /// Returns the next due timestamp using the action's domain-level retry contract.
     pub fn next_retry_at(
         self,
         action: &AutomationAction,
+        integration_retryable: Option<bool>,
+        completed_attempts: u32,
+        failed_at_unix_ms: i64,
+    ) -> Result<Option<i64>, AutomationRetryPolicyError> {
+        self.next_retry_at_with_safety(action.retry_safety(), integration_retryable, completed_attempts, failed_at_unix_ms)
+    }
+
+    /// Returns the next due timestamp using the discovered integration action contract.
+    pub fn next_retry_at_with_safety(
+        self,
+        retry_safety: RetrySafety,
         integration_retryable: Option<bool>,
         completed_attempts: u32,
         failed_at_unix_ms: i64,
@@ -318,7 +329,7 @@ impl AutomationRetryPolicy {
             return Err(AutomationRetryPolicyError::InvalidTimestamp);
         }
         if integration_retryable != Some(true)
-            || action.retry_safety() != RetrySafety::Idempotent
+            || retry_safety != RetrySafety::Idempotent
             || completed_attempts == 0
             || completed_attempts >= self.max_attempts
         {
