@@ -443,30 +443,73 @@ mod recovery_tests {
     #[test]
     fn retry_policy_requires_explicit_integration_and_action_safety() {
         let policy = AutomationRetryPolicy::new(4, 1_000, 10_000).unwrap();
-        let action = AutomationAction::SwitchObsScene { scene_name: "Starting".into() };
-        assert_eq!(policy.next_retry_at(&action, Some(true), 1, 10_000).unwrap(), Some(11_000));
-        assert_eq!(policy.next_retry_at(&action, None, 1, 10_000).unwrap(), None);
-        assert_eq!(policy.next_retry_at(&action, Some(false), 1, 10_000).unwrap(), None);
-        assert_eq!(policy.next_retry_at(&action, Some(true), 4, 10_000).unwrap(), None);
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Starting".into(),
+        };
+        assert_eq!(
+            policy
+                .next_retry_at(&action, Some(true), 1, 10_000)
+                .unwrap(),
+            Some(11_000)
+        );
+        assert_eq!(
+            policy.next_retry_at(&action, None, 1, 10_000).unwrap(),
+            None
+        );
+        assert_eq!(
+            policy
+                .next_retry_at(&action, Some(false), 1, 10_000)
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            policy.next_retry_at(&action, Some(true), 4, 10_000).unwrap(),
+            None
+        );
     }
 
     #[test]
     fn retry_policy_uses_capped_exponential_backoff() {
         let policy = AutomationRetryPolicy::new(6, 1_000, 3_000).unwrap();
-        let action = AutomationAction::SwitchObsScene { scene_name: "Starting".into() };
-        assert_eq!(policy.next_retry_at(&action, Some(true), 1, 5_000).unwrap(), Some(6_000));
-        assert_eq!(policy.next_retry_at(&action, Some(true), 2, 5_000).unwrap(), Some(7_000));
-        assert_eq!(policy.next_retry_at(&action, Some(true), 3, 5_000).unwrap(), Some(8_000));
-        assert_eq!(policy.next_retry_at(&action, Some(true), 4, 5_000).unwrap(), Some(8_000));
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Starting".into(),
+        };
+        assert_eq!(
+            policy.next_retry_at(&action, Some(true), 1, 5_000).unwrap(),
+            Some(6_000)
+        );
+        assert_eq!(
+            policy.next_retry_at(&action, Some(true), 2, 5_000).unwrap(),
+            Some(7_000)
+        );
+        assert_eq!(
+            policy.next_retry_at(&action, Some(true), 3, 5_000).unwrap(),
+            Some(8_000)
+        );
+        assert_eq!(
+            policy.next_retry_at(&action, Some(true), 4, 5_000).unwrap(),
+            Some(8_000)
+        );
     }
 
     #[test]
     fn retry_policy_rejects_invalid_configuration_and_timestamps() {
-        assert_eq!(AutomationRetryPolicy::new(0, 1_000, 1_000), Err(AutomationRetryPolicyError::InvalidConfiguration));
-        assert_eq!(AutomationRetryPolicy::new(3, 2_000, 1_000), Err(AutomationRetryPolicyError::InvalidConfiguration));
+        assert_eq!(
+            AutomationRetryPolicy::new(0, 1_000, 1_000),
+            Err(AutomationRetryPolicyError::InvalidConfiguration)
+        );
+        assert_eq!(
+            AutomationRetryPolicy::new(3, 2_000, 1_000),
+            Err(AutomationRetryPolicyError::InvalidConfiguration)
+        );
         let policy = AutomationRetryPolicy::new(3, 1_000, 2_000).unwrap();
-        let action = AutomationAction::SwitchObsScene { scene_name: "Starting".into() };
-        assert_eq!(policy.next_retry_at(&action, Some(true), 1, -1), Err(AutomationRetryPolicyError::InvalidTimestamp));
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Starting".into(),
+        };
+        assert_eq!(
+            policy.next_retry_at(&action, Some(true), 1, -1),
+            Err(AutomationRetryPolicyError::InvalidTimestamp)
+        );
     }
 
     #[test]
