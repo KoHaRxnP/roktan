@@ -3,6 +3,7 @@
 mod automation;
 mod automation_checkpoint;
 mod automation_runs;
+mod retry_schedule;
 mod events;
 mod workspace;
 
@@ -16,6 +17,7 @@ pub use automation_runs::{
     AutomationRetryPolicyError, AutomationRun, AutomationRunAttempt, AutomationRunRepository,
     AutomationRunRepositoryError, AutomationRunStatus,
 };
+pub use retry_schedule::{AutomationRetrySchedule, AutomationRetryScheduleError, AutomationRetryScheduleRepository};
 pub use events::{
     EventJournal, EventJournalEntry, IngestEvent, IngestEventError, IngestEventResult,
     IngestIntegrationEvents, IngestIntegrationEventsError, IngestIntegrationEventsResult,
