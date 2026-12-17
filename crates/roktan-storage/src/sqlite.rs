@@ -1043,7 +1043,8 @@ pub enum SqliteStoreError {
 mod tests {
     use super::SqliteStore;
     use roktan_application::{
-        AutomationCheckpointRepository, AutomationRepository, AutomationRun,
+        AutomationCheckpointRepository, AutomationFailureMetadata, AutomationRepository,
+        AutomationRun,
         AutomationRunRepository, AutomationRunStatus, CreateWorkspace, EventJournal, IngestEvent,
         WorkspaceRepository,
     };
