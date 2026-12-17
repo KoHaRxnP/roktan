@@ -17,7 +17,8 @@ use roktan_core::Id;
 use roktan_domain::{AutomationAction, AutomationRule, RetrySafety};
 use roktan_events::{EventEnvelope, EventRouter, EventRouterError};
 use roktan_integration::{
-    Capability, IntegrationActionRetrySafety, IntegrationCommand, IntegrationContractError,
+    Capability, IntegrationActionDescriptor, IntegrationActionRetrySafety, IntegrationCommand,
+    IntegrationContractError,
     IntegrationError,
 };
 use roktan_obs::ObsAdapterConfig;
@@ -772,6 +773,23 @@ mod tests {
 
         fn capabilities(&self) -> &[Capability] {
             &self.capabilities
+        }
+
+        fn actions(&self) -> Vec<IntegrationActionDescriptor> {
+            vec![IntegrationActionDescriptor::new(
+                "obs.scene_switch",
+                "Switch scene",
+                1,
+                Capability::new("scene.switch").unwrap(),
+                json!({
+                    "type": "object",
+                    "properties": {"scene_name": {"type": "string"}},
+                    "required": ["scene_name"],
+                    "additionalProperties": false
+                }),
+                IntegrationActionRetrySafety::Idempotent,
+            )
+            .unwrap()]
         }
 
         fn state(&self) -> IntegrationState {
