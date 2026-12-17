@@ -155,6 +155,41 @@ impl IntegrationRuntime {
         Ok(actions)
     }
 
+    /// Executes a discovered, versioned action through the adapter's existing
+    /// capability command path. The descriptor remains the source of authority
+    /// for the capability required by the action.
+    pub fn execute_action(
+        &self,
+        integration_id: &str,
+        action_id: &str,
+        version: u16,
+        request_id: Id,
+        input: serde_json::Value,
+    ) -> Result<IntegrationResponse, RuntimeError> {
+        let actions = self.actions(integration_id)?;
+        let action = actions
+            .into_iter()
+            .find(|action| action.id() == action_id)
+            .ok_or_else(|| RuntimeError::ActionNotFound {
+                integration_id: integration_id.into(),
+                action_id: action_id.into(),
+            })?;
+
+        if action.version() != version {
+            return Err(RuntimeError::ActionVersionMismatch {
+                integration_id: integration_id.into(),
+                action_id: action_id.into(),
+                requested: version,
+                available: action.version(),
+            });
+        }
+
+        self.execute(
+            integration_id,
+            IntegrationCommand::new(request_id, action.capability().clone(), input),
+        )
+    }
+
     /// Asks an adapter to inspect a desired state without executing a mutation.
     /// Returns None when the adapter does not implement reconciliation for this command.
     pub fn reconcile(
@@ -329,6 +364,20 @@ pub enum RuntimeError {
     },
     #[error("integration {0} advertises duplicate action {1}")]
     DuplicateAction(String, String),
+    #[error("action {action_id} is not advertised by integration {integration_id}")]
+    ActionNotFound {
+        integration_id: String,
+        action_id: String,
+    },
+    #[error(
+        "action {action_id} on {integration_id} requested version {requested}, available version is {available}"
+    )]
+    ActionVersionMismatch {
+        integration_id: String,
+        action_id: String,
+        requested: u16,
+        available: u16,
+    },
     #[error(
         "action {action_id} on {integration_id} requires unadvertised capability {capability}"
     )]
@@ -393,6 +442,18 @@ mod tests {
 
         fn state(&self) -> IntegrationState {
             self.state
+        }
+
+        fn actions(&self) -> Vec<IntegrationActionDescriptor> {
+            vec![IntegrationActionDescriptor::new(
+                "test.echo",
+                "Echo",
+                1,
+                Capability::new("scene.list.read").unwrap(),
+                json!({"type": "object"}),
+                roktan_integration::IntegrationActionRetrySafety::Idempotent,
+            )
+            .unwrap()]
         }
 
         fn start(&mut self, _: IntegrationContext) -> Result<(), IntegrationError> {
@@ -463,6 +524,44 @@ mod tests {
         assert!(matches!(
             runtime.execute("test.fake", command),
             Err(RuntimeError::CapabilityNotGranted { .. })
+        ));
+    }
+
+    #[test]
+    fn discovered_action_dispatches_using_its_declared_capability() {
+        let runtime = IntegrationRuntime::new();
+        runtime.register(Box::new(FakeAdapter::new())).unwrap();
+        runtime.start("test.fake", Id::new()).unwrap();
+
+        let response = runtime
+            .execute_action(
+                "test.fake",
+                "test.echo",
+                1,
+                Id::new(),
+                json!({"message": "hello"}),
+            )
+            .unwrap();
+
+        assert_eq!(response.output(), &json!({"ok": true}));
+    }
+
+    #[test]
+    fn action_dispatch_rejects_unknown_and_mismatched_versions() {
+        let runtime = IntegrationRuntime::new();
+        runtime.register(Box::new(FakeAdapter::new())).unwrap();
+
+        assert!(matches!(
+            runtime.execute_action("test.fake", "test.missing", 1, Id::new(), json!({})),
+            Err(RuntimeError::ActionNotFound { .. })
+        ));
+        assert!(matches!(
+            runtime.execute_action("test.fake", "test.echo", 2, Id::new(), json!({})),
+            Err(RuntimeError::ActionVersionMismatch {
+                requested: 2,
+                available: 1,
+                ..
+            })
         ));
     }
 
