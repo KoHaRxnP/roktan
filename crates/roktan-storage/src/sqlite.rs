@@ -1,9 +1,10 @@
 use roktan_application::{
     AutomationCheckpointError, AutomationCheckpointRepository, AutomationFailureMetadata,
-    AutomationRepository, AutomationRepositoryError, AutomationRun, AutomationRunAttempt,
-    AutomationRunRepository, AutomationRunRepositoryError, AutomationRunStatus, EventJournal,
-    EventJournalEntry, AutomationRetrySchedule, AutomationRetryScheduleError,
-    AutomationRetryScheduleRepository, WorkspaceRepository, WorkspaceRepositoryError,
+    AutomationRepository, AutomationRepositoryError, AutomationRetrySchedule,
+    AutomationRetryScheduleError, AutomationRetryScheduleRepository, AutomationRun,
+    AutomationRunAttempt, AutomationRunRepository, AutomationRunRepositoryError,
+    AutomationRunStatus, EventJournal, EventJournalEntry, WorkspaceRepository,
+    WorkspaceRepositoryError,
 };
 use roktan_core::Id;
 use roktan_domain::{AutomationAction, AutomationRule, Workspace};
@@ -578,7 +579,6 @@ impl AutomationRepository for SqliteStore {
     }
 }
 
-
 impl AutomationRetryScheduleRepository for SqliteStore {
     fn schedule(
         &self,
@@ -664,11 +664,7 @@ impl AutomationRetryScheduleRepository for SqliteStore {
         Ok(schedules)
     }
 
-    fn remove(
-        &self,
-        workspace_id: Id,
-        run_id: Id,
-    ) -> Result<bool, AutomationRetryScheduleError> {
+    fn remove(&self, workspace_id: Id, run_id: Id) -> Result<bool, AutomationRetryScheduleError> {
         let connection = self
             .connection
             .lock()
