@@ -598,8 +598,8 @@ fn execute_automations_for_event(
                 let attempts =
                     AutomationRunRepository::list_attempts(store, event.workspace_id(), run.id())
                         .map_err(|attempt_error| {
-                            format!("{error}; could not read attempts: {attempt_error}")
-                        })?;
+                        format!("{error}; could not read attempts: {attempt_error}")
+                    })?;
                 let completed_attempts = u32::try_from(attempts.len())
                     .map_err(|_| "automation attempt count overflowed".to_owned())?;
                 let policy = AutomationRetryPolicy::new(4, 1_000, 60_000)

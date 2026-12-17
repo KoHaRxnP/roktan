@@ -1002,7 +1002,9 @@ impl AutomationRunRepository for SqliteStore {
                  )",
                 params![
                     metadata.failure_code,
-                    metadata.retryable.map(|value| if value { 1_i64 } else { 0_i64 }),
+                    metadata
+                        .retryable
+                        .map(|value| if value { 1_i64 } else { 0_i64 }),
                     workspace_id.to_string(),
                     rule_id.to_string(),
                     event_id.to_string()
@@ -1483,8 +1485,7 @@ mod tests {
         )
         .with_action_snapshot(Some(action));
         assert!(AutomationRunRepository::claim(&store, &run).unwrap());
-        let retry = AutomationRetrySchedule::new(run.id(), workspace.id(), 1_060, 2, 60)
-            .unwrap();
+        let retry = AutomationRetrySchedule::new(run.id(), workspace.id(), 1_060, 2, 60).unwrap();
 
         store
             .connection
@@ -1520,14 +1521,11 @@ mod tests {
         assert_eq!(attempts.len(), 1);
         assert_eq!(attempts[0].status(), AutomationRunStatus::Running);
         assert_eq!(attempts[0].failure_code(), None);
-        assert!(AutomationRetryScheduleRepository::list_due(
-            &store,
-            workspace.id(),
-            10_000,
-            10
-        )
-        .unwrap()
-        .is_empty());
+        assert!(
+            AutomationRetryScheduleRepository::list_due(&store, workspace.id(), 10_000, 10)
+                .unwrap()
+                .is_empty()
+        );
 
         store
             .connection
@@ -1558,8 +1556,7 @@ mod tests {
         assert_eq!(attempts[0].failure_code(), Some("temporary"));
         assert_eq!(attempts[0].retryable(), Some(true));
         assert_eq!(
-            AutomationRetryScheduleRepository::list_due(&store, workspace.id(), 1_060, 10)
-                .unwrap(),
+            AutomationRetryScheduleRepository::list_due(&store, workspace.id(), 1_060, 10).unwrap(),
             vec![retry]
         );
     }
