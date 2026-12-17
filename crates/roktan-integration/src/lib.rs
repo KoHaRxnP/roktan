@@ -162,7 +162,11 @@ impl IntegrationResponse {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum IntegrationActionRetrySafety { Idempotent, AtMostOnce, ManualOnly }
+pub enum IntegrationActionRetrySafety {
+    Idempotent,
+    AtMostOnce,
+    ManualOnly,
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct IntegrationActionDescriptor {
@@ -175,21 +179,56 @@ pub struct IntegrationActionDescriptor {
 }
 
 impl IntegrationActionDescriptor {
-    pub fn new(id: impl Into<String>, display_name: impl Into<String>, version: u16, capability: Capability, input_schema: Value, retry_safety: IntegrationActionRetrySafety) -> Result<Self, IntegrationContractError> {
+    pub fn new(
+        id: impl Into<String>,
+        display_name: impl Into<String>,
+        version: u16,
+        capability: Capability,
+        input_schema: Value,
+        retry_safety: IntegrationActionRetrySafety,
+    ) -> Result<Self, IntegrationContractError> {
         let id = id.into().trim().to_ascii_lowercase();
         let display_name = display_name.into().trim().to_owned();
-        if !valid_id(&id) { return Err(IntegrationContractError::InvalidIntegrationId); }
-        if display_name.is_empty() || display_name.len() > 120 { return Err(IntegrationContractError::InvalidDisplayName); }
-        if version == 0 { return Err(IntegrationContractError::InvalidApiVersion); }
-        if !input_schema.is_object() { return Err(IntegrationContractError::InvalidCapability); }
-        Ok(Self { id, display_name, version, capability, input_schema, retry_safety })
+        if !valid_id(&id) {
+            return Err(IntegrationContractError::InvalidIntegrationId);
+        }
+        if display_name.is_empty() || display_name.len() > 120 {
+            return Err(IntegrationContractError::InvalidDisplayName);
+        }
+        if version == 0 {
+            return Err(IntegrationContractError::InvalidApiVersion);
+        }
+        if !input_schema.is_object() {
+            return Err(IntegrationContractError::InvalidCapability);
+        }
+        Ok(Self {
+            id,
+            display_name,
+            version,
+            capability,
+            input_schema,
+            retry_safety,
+        })
     }
-    pub fn id(&self) -> &str { &self.id }
-    pub fn display_name(&self) -> &str { &self.display_name }
-    pub fn version(&self) -> u16 { self.version }
-    pub fn capability(&self) -> &Capability { &self.capability }
-    pub fn input_schema(&self) -> &Value { &self.input_schema }
-    pub fn retry_safety(&self) -> IntegrationActionRetrySafety { self.retry_safety }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn display_name(&self) -> &str {
+        &self.display_name
+    }
+    pub fn version(&self) -> u16 {
+        self.version
+    }
+    pub fn capability(&self) -> &Capability {
+        &self.capability
+    }
+    pub fn input_schema(&self) -> &Value {
+        &self.input_schema
+    }
+    pub fn retry_safety(&self) -> IntegrationActionRetrySafety {
+        self.retry_safety
+    }
 }
 
 /// Adapters must not bypass host authorization and should bound all I/O with timeouts.
@@ -204,7 +243,9 @@ pub trait IntegrationAdapter: Send + Sync {
         command: IntegrationCommand,
     ) -> Result<IntegrationResponse, IntegrationError>;
 
-    fn actions(&self) -> Vec<IntegrationActionDescriptor> { Vec::new() }
+    fn actions(&self) -> Vec<IntegrationActionDescriptor> {
+        Vec::new()
+    }
 
     /// Inspects whether the desired state described by a read-capability command
     /// is already satisfied. None means unsupported; Some(false) means not satisfied.

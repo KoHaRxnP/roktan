@@ -4,8 +4,9 @@ use roktan_application::{IntegrationEventSource, IntegrationEventSourceError};
 use roktan_core::Id;
 use roktan_events::EventEnvelope;
 use roktan_integration::{
-    Capability, IntegrationAdapter, IntegrationCommand, IntegrationContext, IntegrationDescriptor,
-    IntegrationActionDescriptor, IntegrationError, IntegrationResponse, IntegrationState,
+    Capability, IntegrationActionDescriptor, IntegrationAdapter, IntegrationCommand,
+    IntegrationContext, IntegrationDescriptor, IntegrationError, IntegrationResponse,
+    IntegrationState,
 };
 use std::{
     collections::{BTreeMap, HashSet},
@@ -130,19 +131,25 @@ impl IntegrationRuntime {
         Ok(response)
     }
 
-
     /// Discovers versioned automation actions advertised by a registered adapter.
     pub fn actions(&self, id: &str) -> Result<Vec<IntegrationActionDescriptor>, RuntimeError> {
         let adapter = self.adapter(id)?;
-        let adapter = adapter.lock().map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
-        let actions = catch_unwind(AssertUnwindSafe(|| adapter.actions())).map_err(|_| RuntimeError::AdapterPanicked(id.into()))?;
+        let adapter = adapter
+            .lock()
+            .map_err(|_| RuntimeError::AdapterLockPoisoned(id.into()))?;
+        let actions = catch_unwind(AssertUnwindSafe(|| adapter.actions()))
+            .map_err(|_| RuntimeError::AdapterPanicked(id.into()))?;
         let mut unique = HashSet::new();
         for action in &actions {
             if !unique.insert(action.id().to_owned()) {
                 return Err(RuntimeError::DuplicateAction(id.into(), action.id().into()));
             }
             if !adapter.capabilities().contains(action.capability()) {
-                return Err(RuntimeError::ActionCapabilityNotGranted { integration_id: id.into(), action_id: action.id().into(), capability: action.capability().as_str().into() });
+                return Err(RuntimeError::ActionCapabilityNotGranted {
+                    integration_id: id.into(),
+                    action_id: action.id().into(),
+                    capability: action.capability().as_str().into(),
+                });
             }
         }
         Ok(actions)
@@ -322,8 +329,14 @@ pub enum RuntimeError {
     },
     #[error("integration {0} advertises duplicate action {1}")]
     DuplicateAction(String, String),
-    #[error("action {action_id} on {integration_id} requires unadvertised capability {capability}")]
-    ActionCapabilityNotGranted { integration_id: String, action_id: String, capability: String },
+    #[error(
+        "action {action_id} on {integration_id} requires unadvertised capability {capability}"
+    )]
+    ActionCapabilityNotGranted {
+        integration_id: String,
+        action_id: String,
+        capability: String,
+    },
     #[error("integration event limit must be between 1 and 1000")]
     InvalidEventLimit,
     #[error("integration adapter panicked: {0}")]
