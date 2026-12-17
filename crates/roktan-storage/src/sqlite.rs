@@ -1,7 +1,8 @@
 use roktan_application::{
-    AutomationCheckpointError, AutomationCheckpointRepository, AutomationRepository,
-    AutomationRepositoryError, AutomationRun, AutomationRunAttempt, AutomationRunRepository,
-    AutomationFailureMetadata, AutomationRunRepositoryError, AutomationRunStatus, EventJournal, EventJournalEntry,
+    AutomationCheckpointError, AutomationCheckpointRepository, AutomationFailureMetadata,
+    AutomationRepository, AutomationRepositoryError, AutomationRun, AutomationRunAttempt,
+    AutomationRunRepository, AutomationRunRepositoryError, AutomationRunStatus, EventJournal,
+    EventJournalEntry,
     WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;

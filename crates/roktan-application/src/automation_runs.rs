@@ -272,7 +272,15 @@ impl AutomationRunAttempt {
     }
 }
 
-/// Structured failure details supplied by an integration when an action fails.\n#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]\npub struct AutomationFailureMetadata<'a> {\n    pub failure_code: Option<&'a str>,\n    pub retryable: Option<bool>,\n}\n\n/// Persistence boundary for durable execution claims and history.\npub trait AutomationRunRepository: Send + Sync {
+/// Structured failure details supplied by an integration when an action fails.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AutomationFailureMetadata<'a> {
+    pub failure_code: Option<&'a str>,
+    pub retryable: Option<bool>,
+}
+
+/// Persistence boundary for durable execution claims and history.
+pub trait AutomationRunRepository: Send + Sync {
     /// Atomically claims a rule/event pair. Returns false if it was already claimed.
     fn claim(&self, run: &AutomationRun) -> Result<bool, AutomationRunRepositoryError>;
     /// Marks every still-running run in a workspace as interrupted during startup.
