@@ -758,27 +758,69 @@ impl AutomationRunRepository for SqliteStore {
         error: &str,
         metadata: AutomationFailureMetadata<'_>,
     ) -> Result<(), AutomationRunRepositoryError> {
-        self.finish(
-            workspace_id,
-            rule_id,
-            event_id,
-            AutomationRunStatus::Failed,
-            finished_at_unix_ms,
-            Some(error),
-        )?;
-        let connection = self
+        if finished_at_unix_ms < 0 {
+            return Err(AutomationRunRepositoryError::new(
+                "invalid automation run completion",
+            ));
+        }
+        let mut connection = self
             .connection
             .lock()
             .map_err(|_| AutomationRunRepositoryError::new("SQLite connection lock poisoned"))?;
-        connection.execute(
-            "UPDATE automation_run_attempts SET failure_code = ?1, retryable = ?2
-             WHERE workspace_id = ?3 AND run_id = (
-                 SELECT id FROM automation_runs WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5
-             ) AND attempt_number = (SELECT MAX(attempt_number) FROM automation_run_attempts WHERE run_id = (
-                 SELECT id FROM automation_runs WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5
-             ))",
-            params![metadata.failure_code, metadata.retryable.map(|value| if value { 1_i64 } else { 0_i64 }), workspace_id.to_string(), rule_id.to_string(), event_id.to_string()],
-        ).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let transaction = connection
+            .transaction()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        let bounded_error = error.chars().take(1000).collect::<String>();
+        let changed = transaction
+            .execute(
+                "UPDATE automation_runs
+                 SET status = 'failed', finished_at_unix_ms = ?1, error = ?2
+                 WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5 AND status = 'running'",
+                params![
+                    finished_at_unix_ms,
+                    bounded_error,
+                    workspace_id.to_string(),
+                    rule_id.to_string(),
+                    event_id.to_string()
+                ],
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if changed != 1 {
+            return Err(AutomationRunRepositoryError::new(
+                "automation run claim was not found or already completed",
+            ));
+        }
+        let metadata_changed = transaction
+            .execute(
+                "UPDATE automation_run_attempts
+                 SET failure_code = ?1, retryable = ?2
+                 WHERE workspace_id = ?3 AND run_id = (
+                     SELECT id FROM automation_runs
+                     WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5
+                 ) AND attempt_number = (
+                     SELECT MAX(attempt_number) FROM automation_run_attempts
+                     WHERE run_id = (
+                         SELECT id FROM automation_runs
+                         WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5
+                     )
+                 )",
+                params![
+                    metadata.failure_code,
+                    metadata.retryable.map(|value| if value { 1_i64 } else { 0_i64 }),
+                    workspace_id.to_string(),
+                    rule_id.to_string(),
+                    event_id.to_string()
+                ],
+            )
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
+        if metadata_changed != 1 {
+            return Err(AutomationRunRepositoryError::new(
+                "latest automation attempt was not found",
+            ));
+        }
+        transaction
+            .commit()
+            .map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         Ok(())
     }
 
