@@ -580,26 +580,33 @@ impl AutomationRepository for SqliteStore {
 
 
 impl AutomationRetryScheduleRepository for SqliteStore {
-    fn schedule(&self, schedule: &AutomationRetrySchedule) -> Result<(), AutomationRetryScheduleError> {
-        let connection = self.connection.lock()
+    fn schedule(
+        &self,
+        schedule: &AutomationRetrySchedule,
+    ) -> Result<(), AutomationRetryScheduleError> {
+        let connection = self
+            .connection
+            .lock()
             .map_err(|_| AutomationRetryScheduleError::new("SQLite connection lock poisoned"))?;
-        connection.execute(
-            "INSERT INTO automation_retry_schedules
-             (run_id, workspace_id, due_at_unix_ms, next_attempt_number, created_at_unix_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(run_id) DO UPDATE SET
-                 due_at_unix_ms = excluded.due_at_unix_ms,
-                 next_attempt_number = excluded.next_attempt_number,
-                 created_at_unix_ms = excluded.created_at_unix_ms
-             WHERE automation_retry_schedules.workspace_id = excluded.workspace_id",
-            rusqlite::params![
-                schedule.run_id().to_string(),
-                schedule.workspace_id().to_string(),
-                schedule.due_at_unix_ms(),
-                schedule.next_attempt_number(),
-                schedule.created_at_unix_ms()
-            ],
-        ).map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
+        connection
+            .execute(
+                "INSERT INTO automation_retry_schedules
+                 (run_id, workspace_id, due_at_unix_ms, next_attempt_number, created_at_unix_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(run_id) DO UPDATE SET
+                     due_at_unix_ms = excluded.due_at_unix_ms,
+                     next_attempt_number = excluded.next_attempt_number,
+                     created_at_unix_ms = excluded.created_at_unix_ms
+                 WHERE automation_retry_schedules.workspace_id = excluded.workspace_id",
+                rusqlite::params![
+                    schedule.run_id().to_string(),
+                    schedule.workspace_id().to_string(),
+                    schedule.due_at_unix_ms(),
+                    schedule.next_attempt_number(),
+                    schedule.created_at_unix_ms()
+                ],
+            )
+            .map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
         Ok(())
     }
 
@@ -610,46 +617,72 @@ impl AutomationRetryScheduleRepository for SqliteStore {
         limit: usize,
     ) -> Result<Vec<AutomationRetrySchedule>, AutomationRetryScheduleError> {
         if now_unix_ms < 0 || !(1..=500).contains(&limit) {
-            return Err(AutomationRetryScheduleError::new("invalid retry schedule query"));
+            return Err(AutomationRetryScheduleError::new(
+                "invalid retry schedule query",
+            ));
         }
-        let connection = self.connection.lock()
+        let connection = self
+            .connection
+            .lock()
             .map_err(|_| AutomationRetryScheduleError::new("SQLite connection lock poisoned"))?;
-        let mut statement = connection.prepare(
-            "SELECT run_id, workspace_id, due_at_unix_ms, next_attempt_number, created_at_unix_ms
-             FROM automation_retry_schedules
-             WHERE workspace_id = ?1 AND due_at_unix_ms <= ?2
-             ORDER BY due_at_unix_ms, run_id LIMIT ?3"
-        ).map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
-        let rows = statement.query_map(
-            rusqlite::params![workspace_id.to_string(), now_unix_ms, limit as i64],
-            |row| Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, u32>(3)?,
-                row.get::<_, i64>(4)?,
-            ))
-        ).map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
+        let mut statement = connection
+            .prepare(
+                "SELECT run_id, workspace_id, due_at_unix_ms, next_attempt_number, created_at_unix_ms
+                 FROM automation_retry_schedules
+                 WHERE workspace_id = ?1 AND due_at_unix_ms <= ?2
+                 ORDER BY due_at_unix_ms, run_id LIMIT ?3",
+            )
+            .map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
+        let rows = statement
+            .query_map(
+                rusqlite::params![workspace_id.to_string(), now_unix_ms, limit as i64],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, u32>(3)?,
+                        row.get::<_, i64>(4)?,
+                    ))
+                },
+            )
+            .map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
         let mut schedules = Vec::new();
         for row in rows {
             let (run_id, workspace_id, due_at, next_attempt, created_at) =
                 row.map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
             schedules.push(AutomationRetrySchedule::new(
-                run_id.parse().map_err(|error: roktan_core::IdParseError| AutomationRetryScheduleError::new(error.to_string()))?,
-                workspace_id.parse().map_err(|error: roktan_core::IdParseError| AutomationRetryScheduleError::new(error.to_string()))?,
-                due_at, next_attempt, created_at
+                run_id.parse().map_err(|error: roktan_core::IdParseError| {
+                    AutomationRetryScheduleError::new(error.to_string())
+                })?,
+                workspace_id
+                    .parse()
+                    .map_err(|error: roktan_core::IdParseError| {
+                        AutomationRetryScheduleError::new(error.to_string())
+                    })?,
+                due_at,
+                next_attempt,
+                created_at,
             )?);
         }
         Ok(schedules)
     }
 
-    fn remove(&self, workspace_id: Id, run_id: Id) -> Result<bool, AutomationRetryScheduleError> {
-        let connection = self.connection.lock()
+    fn remove(
+        &self,
+        workspace_id: Id,
+        run_id: Id,
+    ) -> Result<bool, AutomationRetryScheduleError> {
+        let connection = self
+            .connection
+            .lock()
             .map_err(|_| AutomationRetryScheduleError::new("SQLite connection lock poisoned"))?;
-        let changed = connection.execute(
-            "DELETE FROM automation_retry_schedules WHERE workspace_id = ?1 AND run_id = ?2",
-            rusqlite::params![workspace_id.to_string(), run_id.to_string()]
-        ).map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
+        let changed = connection
+            .execute(
+                "DELETE FROM automation_retry_schedules WHERE workspace_id = ?1 AND run_id = ?2",
+                rusqlite::params![workspace_id.to_string(), run_id.to_string()],
+            )
+            .map_err(|error| AutomationRetryScheduleError::new(error.to_string()))?;
         Ok(changed == 1)
     }
 }
