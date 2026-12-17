@@ -1,3 +1,4 @@
+use crate::AutomationRetrySchedule;
 use roktan_core::Id;
 use roktan_domain::{AutomationAction, RetrySafety};
 use serde::{Deserialize, Serialize};
