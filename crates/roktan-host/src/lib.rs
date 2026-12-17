@@ -6,11 +6,11 @@
 
 use roktan_application::{
     AutomationCheckpointRepository, AutomationFailureMetadata, AutomationRepository,
-    AutomationRepositoryError, AutomationRun, AutomationRunRepository,
+    AutomationRepositoryError, AutomationRetryPolicy, AutomationRetrySchedule,
+    AutomationRetryScheduleRepository, AutomationRun, AutomationRunRepository,
     AutomationRunRepositoryError, AutomationRunStatus, AutomationUseCaseError,
     CreateAutomationRule, CreateWorkspace, CreateWorkspaceError, EventJournal,
     IngestIntegrationEvents, IngestIntegrationEventsError, ListAutomationRules,
-    AutomationRetryPolicy, AutomationRetrySchedule, AutomationRetryScheduleRepository,
     SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;
@@ -422,7 +422,6 @@ fn now_unix_ms() -> Result<i64, String> {
         .map_err(|_| "system timestamp overflowed".to_owned())
 }
 
-
 /// Executes durable retry schedules. Claiming the next attempt and consuming its
 /// schedule are atomic in the storage adapter; the external action runs only after
 /// that claim has committed.
@@ -433,15 +432,10 @@ fn process_due_automation_retries(
 ) -> Result<Vec<String>, String> {
     const RETRY_BATCH_SIZE: usize = 32;
     let now = now_unix_ms()?;
-    let schedules = AutomationRetryScheduleRepository::list_due(
-        store,
-        workspace_id,
-        now,
-        RETRY_BATCH_SIZE,
-    )
-    .map_err(|error| error.to_string())?;
-    let policy = AutomationRetryPolicy::new(4, 1_000, 60_000)
-        .map_err(|error| error.to_string())?;
+    let schedules =
+        AutomationRetryScheduleRepository::list_due(store, workspace_id, now, RETRY_BATCH_SIZE)
+            .map_err(|error| error.to_string())?;
+    let policy = AutomationRetryPolicy::new(4, 1_000, 60_000).map_err(|error| error.to_string())?;
     let mut errors = Vec::new();
 
     for schedule in schedules {
@@ -496,12 +490,9 @@ fn process_due_automation_retries(
                 )
                 .map_err(|error| error.to_string())?;
 
-                let attempts = AutomationRunRepository::list_attempts(
-                    store,
-                    workspace_id,
-                    schedule.run_id(),
-                )
-                .map_err(|error| error.to_string())?;
+                let attempts =
+                    AutomationRunRepository::list_attempts(store, workspace_id, schedule.run_id())
+                        .map_err(|error| error.to_string())?;
                 let completed_attempts = u32::try_from(attempts.len())
                     .map_err(|_| "automation attempt count overflowed".to_owned())?;
                 if let Some(due_at) = policy
@@ -535,16 +526,10 @@ fn execute_automation_action(
 ) -> Result<(), RuntimeError> {
     match action {
         AutomationAction::SwitchObsScene { scene_name } => {
-            let capability = Capability::new("scene.switch")
-                .expect("static capability is valid");
-            let command = IntegrationCommand::new(
-                Id::new(),
-                capability,
-                json!({ "scene_name": scene_name }),
-            );
-            runtime
-                .execute(OBS_INTEGRATION_ID, command)
-                .map(|_| ())
+            let capability = Capability::new("scene.switch").expect("static capability is valid");
+            let command =
+                IntegrationCommand::new(Id::new(), capability, json!({ "scene_name": scene_name }));
+            runtime.execute(OBS_INTEGRATION_ID, command).map(|_| ())
         }
     }
 }
