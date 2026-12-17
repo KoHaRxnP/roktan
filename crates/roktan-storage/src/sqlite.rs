@@ -1,7 +1,7 @@
 use roktan_application::{
     AutomationCheckpointError, AutomationCheckpointRepository, AutomationRepository,
     AutomationRepositoryError, AutomationRun, AutomationRunAttempt, AutomationRunRepository,
-    AutomationRunRepositoryError, AutomationRunStatus, EventJournal, EventJournalEntry,
+    AutomationFailureMetadata, AutomationRunRepositoryError, AutomationRunStatus, EventJournal, EventJournalEntry,
     WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;
@@ -756,8 +756,7 @@ impl AutomationRunRepository for SqliteStore {
         event_id: Id,
         finished_at_unix_ms: i64,
         error: &str,
-        failure_code: Option<&str>,
-        retryable: Option<bool>,
+        metadata: AutomationFailureMetadata<'_>,
     ) -> Result<(), AutomationRunRepositoryError> {
         self.finish(
             workspace_id,
@@ -778,7 +777,7 @@ impl AutomationRunRepository for SqliteStore {
              ) AND attempt_number = (SELECT MAX(attempt_number) FROM automation_run_attempts WHERE run_id = (
                  SELECT id FROM automation_runs WHERE workspace_id = ?3 AND rule_id = ?4 AND event_id = ?5
              ))",
-            params![failure_code, retryable.map(|value| if value { 1_i64 } else { 0_i64 }), workspace_id.to_string(), rule_id.to_string(), event_id.to_string()],
+            params![metadata.failure_code, metadata.retryable.map(|value| if value { 1_i64 } else { 0_i64 }), workspace_id.to_string(), rule_id.to_string(), event_id.to_string()],
         ).map_err(|error| AutomationRunRepositoryError::new(error.to_string()))?;
         Ok(())
     }

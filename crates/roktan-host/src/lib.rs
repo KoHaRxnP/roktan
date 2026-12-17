@@ -6,7 +6,7 @@
 
 use roktan_application::{
     AutomationCheckpointRepository, AutomationRepository, AutomationRepositoryError, AutomationRun,
-    AutomationRunRepository, AutomationRunRepositoryError, AutomationRunStatus,
+    AutomationFailureMetadata, AutomationRunRepository, AutomationRunRepositoryError, AutomationRunStatus,
     AutomationUseCaseError, CreateAutomationRule, CreateWorkspace, CreateWorkspaceError,
     EventJournal, IngestIntegrationEvents, IngestIntegrationEventsError, ListAutomationRules,
     SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
@@ -470,8 +470,7 @@ fn execute_automations_for_event(
                     event.id(),
                     now_unix_ms()?,
                     &error,
-                    failure_code,
-                    retryable,
+                    AutomationFailureMetadata { failure_code, retryable },
                 )
                 .map_err(|finish_error| {
                     format!("{error}; could not persist failure: {finish_error}")
