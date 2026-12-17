@@ -10,6 +10,7 @@ use roktan_application::{
     AutomationRunRepositoryError, AutomationRunStatus, AutomationUseCaseError,
     CreateAutomationRule, CreateWorkspace, CreateWorkspaceError, EventJournal,
     IngestIntegrationEvents, IngestIntegrationEventsError, ListAutomationRules,
+    AutomationRetryPolicy, AutomationRetrySchedule, AutomationRetryScheduleRepository,
     SetAutomationEnabled, WorkspaceRepository, WorkspaceRepositoryError,
 };
 use roktan_core::Id;
@@ -192,6 +193,24 @@ impl RoktanHost {
                         Err(error) => {
                             if let Ok(mut last_error) = last_error.lock() {
                                 *last_error = Some(error.to_string());
+                            }
+                        }
+                    }
+
+                    match process_due_automation_retries(
+                        store.as_ref(),
+                        runtime.as_ref(),
+                        workspace_id,
+                    ) {
+                        Ok(errors) if !errors.is_empty() => {
+                            if let Ok(mut last_error) = last_error.lock() {
+                                *last_error = Some(errors.join("; "));
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            if let Ok(mut last_error) = last_error.lock() {
+                                *last_error = Some(error);
                             }
                         }
                     }
@@ -401,6 +420,133 @@ fn now_unix_ms() -> Result<i64, String> {
         .as_millis()
         .try_into()
         .map_err(|_| "system timestamp overflowed".to_owned())
+}
+
+
+/// Executes durable retry schedules. Claiming the next attempt and consuming its
+/// schedule are atomic in the storage adapter; the external action runs only after
+/// that claim has committed.
+fn process_due_automation_retries(
+    store: &SqliteStore,
+    runtime: &IntegrationRuntime,
+    workspace_id: Id,
+) -> Result<Vec<String>, String> {
+    const RETRY_BATCH_SIZE: usize = 32;
+    let now = now_unix_ms()?;
+    let schedules = AutomationRetryScheduleRepository::list_due(
+        store,
+        workspace_id,
+        now,
+        RETRY_BATCH_SIZE,
+    )
+    .map_err(|error| error.to_string())?;
+    let policy = AutomationRetryPolicy::new(4, 1_000, 60_000)
+        .map_err(|error| error.to_string())?;
+    let mut errors = Vec::new();
+
+    for schedule in schedules {
+        let action = AutomationRunRepository::start_scheduled_retry(
+            store,
+            workspace_id,
+            schedule.run_id(),
+            Id::new(),
+            schedule.next_attempt_number(),
+            now,
+        )
+        .map_err(|error| error.to_string())?;
+        let Some(action) = action else {
+            continue;
+        };
+
+        let run = AutomationRunRepository::list(store, workspace_id, 500)
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .find(|run| run.id() == schedule.run_id())
+            .ok_or_else(|| "automation run disappeared during retry".to_owned())?;
+        match execute_automation_action(runtime, &action) {
+            Ok(()) => {
+                AutomationRunRepository::finish(
+                    store,
+                    workspace_id,
+                    run.rule_id(),
+                    run.event_id(),
+                    AutomationRunStatus::Succeeded,
+                    now_unix_ms()?,
+                    None,
+                )
+                .map_err(|error| error.to_string())?;
+            }
+            Err(runtime_error) => {
+                let integration_error = runtime_error.integration_error();
+                let failure_code = integration_error.map(|error| error.code());
+                let retryable = integration_error.map(|error| error.is_retryable());
+                let finished_at = now_unix_ms()?;
+                let message = format!("Scheduled automation retry failed: {runtime_error}");
+                AutomationRunRepository::finish_with_failure(
+                    store,
+                    workspace_id,
+                    run.rule_id(),
+                    run.event_id(),
+                    finished_at,
+                    &message,
+                    AutomationFailureMetadata {
+                        failure_code,
+                        retryable,
+                    },
+                )
+                .map_err(|error| error.to_string())?;
+
+                let attempts = AutomationRunRepository::list_attempts(
+                    store,
+                    workspace_id,
+                    schedule.run_id(),
+                )
+                .map_err(|error| error.to_string())?;
+                let completed_attempts = u32::try_from(attempts.len())
+                    .map_err(|_| "automation attempt count overflowed".to_owned())?;
+                if let Some(due_at) = policy
+                    .next_retry_at(&action, retryable, completed_attempts, finished_at)
+                    .map_err(|error| error.to_string())?
+                {
+                    let next_attempt_number = completed_attempts
+                        .checked_add(1)
+                        .ok_or_else(|| "automation attempt number overflowed".to_owned())?;
+                    let next = AutomationRetrySchedule::new(
+                        schedule.run_id(),
+                        workspace_id,
+                        due_at,
+                        next_attempt_number,
+                        finished_at,
+                    )
+                    .map_err(|error| error.to_string())?;
+                    AutomationRetryScheduleRepository::schedule(store, &next)
+                        .map_err(|error| error.to_string())?;
+                }
+                errors.push(message);
+            }
+        }
+    }
+    Ok(errors)
+}
+
+fn execute_automation_action(
+    runtime: &IntegrationRuntime,
+    action: &AutomationAction,
+) -> Result<(), RuntimeError> {
+    match action {
+        AutomationAction::SwitchObsScene { scene_name } => {
+            let capability = Capability::new("scene.switch")
+                .expect("static capability is valid");
+            let command = IntegrationCommand::new(
+                Id::new(),
+                capability,
+                json!({ "scene_name": scene_name }),
+            );
+            runtime
+                .execute(OBS_INTEGRATION_ID, command)
+                .map(|_| ())
+        }
+    }
 }
 
 /// Evaluates exact-match rules only after their triggering events have been journaled.
