@@ -968,6 +968,130 @@ mod tests {
     }
 
     #[test]
+    fn scheduled_retry_survives_store_reopen_and_executes() {
+        let database_path = std::env::temp_dir().join(format!(
+            "roktan-retry-recovery-{}.sqlite",
+            Id::new()
+        ));
+        let workspace = Workspace::new(Id::new(), "Studio", 1).unwrap();
+        let action = AutomationAction::SwitchObsScene {
+            scene_name: "Recovered snapshot".into(),
+        };
+        let rule = AutomationRule::new(
+            Id::new(),
+            workspace.id(),
+            "Switch scene",
+            "stream.started",
+            action.clone(),
+            true,
+            2,
+        )
+        .unwrap();
+        let event = EventEnvelope::new(
+            Id::new(),
+            workspace.id(),
+            "stream.started",
+            1,
+            3,
+            "test",
+            json!({}),
+        )
+        .unwrap();
+        let run = AutomationRun::started(
+            Id::new(),
+            workspace.id(),
+            rule.id(),
+            event.id(),
+            rule.name(),
+            event.event_type(),
+            now_unix_ms().unwrap().saturating_sub(20),
+        )
+        .with_action_snapshot(Some(action));
+
+        {
+            let store = SqliteStore::open(&database_path).unwrap();
+            WorkspaceRepository::insert(&store, &workspace).unwrap();
+            AutomationRepository::insert(&store, &rule).unwrap();
+            EventJournal::append(&store, &event).unwrap();
+            assert!(AutomationRunRepository::claim(&store, &run).unwrap());
+
+            let failed_at = now_unix_ms().unwrap();
+            let schedule = AutomationRetrySchedule::new(
+                run.id(),
+                workspace.id(),
+                failed_at,
+                2,
+                failed_at,
+            )
+            .unwrap();
+            AutomationRunRepository::finish_with_failure_and_schedule(
+                &store,
+                workspace.id(),
+                rule.id(),
+                event.id(),
+                failed_at,
+                "temporary failure before process restart",
+                AutomationFailureMetadata {
+                    failure_code: Some("connection.timeout"),
+                    retryable: Some(true),
+                },
+                Some(&schedule),
+            )
+            .unwrap();
+        }
+
+        let reopened_store = SqliteStore::open(&database_path).unwrap();
+        let persisted_schedules = AutomationRetryScheduleRepository::list_due(
+            &reopened_store,
+            workspace.id(),
+            i64::MAX,
+            10,
+        )
+        .unwrap();
+        assert_eq!(persisted_schedules.len(), 1);
+        assert_eq!(persisted_schedules[0].run_id(), run.id());
+        assert_eq!(persisted_schedules[0].next_attempt_number(), 2);
+
+        let executions = Arc::new(AtomicUsize::new(0));
+        let runtime = IntegrationRuntime::new();
+        runtime
+            .register(Box::new(SuccessfulObsAdapter::new(
+                Arc::clone(&executions),
+                false,
+            )))
+            .unwrap();
+        runtime.start(OBS_INTEGRATION_ID, workspace.id()).unwrap();
+
+        let errors =
+            process_due_automation_retries(&reopened_store, &runtime, workspace.id()).unwrap();
+        assert!(errors.is_empty());
+        assert_eq!(executions.load(Ordering::SeqCst), 1);
+
+        let persisted_runs =
+            AutomationRunRepository::list(&reopened_store, workspace.id(), 10).unwrap();
+        assert_eq!(persisted_runs.len(), 1);
+        assert_eq!(persisted_runs[0].id(), run.id());
+        assert_eq!(persisted_runs[0].status(), AutomationRunStatus::Succeeded);
+        let attempts =
+            AutomationRunRepository::list_attempts(&reopened_store, workspace.id(), run.id())
+                .unwrap();
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[1].attempt_number(), 2);
+        assert_eq!(attempts[1].status(), AutomationRunStatus::Succeeded);
+        assert!(AutomationRetryScheduleRepository::list_due(
+            &reopened_store,
+            workspace.id(),
+            i64::MAX,
+            10,
+        )
+        .unwrap()
+        .is_empty());
+
+        drop(reopened_store);
+        std::fs::remove_file(database_path).unwrap();
+    }
+
+    #[test]
     fn host_requires_an_existing_workspace() {
         let store = Arc::new(SqliteStore::in_memory().unwrap());
         let result = RoktanHost::new(store, Id::new(), config());
