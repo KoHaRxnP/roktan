@@ -751,7 +751,10 @@ mod tests {
             command: IntegrationCommand,
         ) -> Result<roktan_integration::IntegrationResponse, IntegrationError> {
             self.executions.fetch_add(1, Ordering::SeqCst);
-            Ok(IntegrationResponse::new(command.request_id(), json!({ "ok": true })))
+            Ok(IntegrationResponse::new(
+                command.request_id(),
+                json!({ "ok": true }),
+            ))
         }
     }
 
