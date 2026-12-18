@@ -526,19 +526,27 @@ mod recovery_tests {
     fn retry_policy_uses_discovered_retry_safety_and_fails_closed() {
         let policy = AutomationRetryPolicy::new(4, 1_000, 10_000).unwrap();
         assert_eq!(
-            policy.next_retry_at_with_safety(RetrySafety::Idempotent, Some(true), 1, 10_000).unwrap(),
+            policy
+                .next_retry_at_with_safety(RetrySafety::Idempotent, Some(true), 1, 10_000)
+                .unwrap(),
             Some(11_000)
         );
         assert_eq!(
-            policy.next_retry_at_with_safety(RetrySafety::AtMostOnce, Some(true), 1, 10_000).unwrap(),
+            policy
+                .next_retry_at_with_safety(RetrySafety::AtMostOnce, Some(true), 1, 10_000)
+                .unwrap(),
             None
         );
         assert_eq!(
-            policy.next_retry_at_with_safety(RetrySafety::ManualOnly, Some(true), 1, 10_000).unwrap(),
+            policy
+                .next_retry_at_with_safety(RetrySafety::ManualOnly, Some(true), 1, 10_000)
+                .unwrap(),
             None
         );
         assert_eq!(
-            policy.next_retry_at_with_safety(RetrySafety::Idempotent, None, 1, 10_000).unwrap(),
+            policy
+                .next_retry_at_with_safety(RetrySafety::Idempotent, None, 1, 10_000)
+                .unwrap(),
             None
         );
     }
