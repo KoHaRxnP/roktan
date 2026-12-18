@@ -17,8 +17,8 @@ use roktan_core::Id;
 use roktan_domain::{AutomationAction, AutomationRule, RetrySafety};
 use roktan_events::{EventEnvelope, EventRouter, EventRouterError};
 use roktan_integration::{
-    Capability, IntegrationActionRetrySafety, IntegrationCommand,
-    IntegrationContractError, IntegrationError,
+    Capability, IntegrationActionRetrySafety, IntegrationCommand, IntegrationContractError,
+    IntegrationError,
 };
 use roktan_obs::ObsAdapterConfig;
 use roktan_runtime::{IntegrationRuntime, IntegrationSnapshot, RuntimeError};
